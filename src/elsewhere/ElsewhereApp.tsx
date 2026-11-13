@@ -1,0 +1,197 @@
+import React from 'react';
+import {AccessibilityInfo, BackHandler, KeyboardAvoidingView, Platform, Pressable, ScrollView, Share, StatusBar, View, type NativeEventSubscription, type ViewStyle} from 'react-native';
+import {C} from './theme';
+import {Icon,type IconName} from './icons';
+import {Avatar,AvatarStack,Badge,Brand,BubbleIcon,Button,Card,Check,Chip,Col,ErrorMessage,Field,H2,Heading,Link,Picture,Ring,Round,Row,Segments,T,Tap,Toggle} from './ui';
+import {DetailMap,VisitMap} from './maps';
+import {COST,FREQ,FREQUENCIES,INTERESTS,PEOPLE,PLACES,activeTab,budgetCalc,circle,circleOf,displayName,fresh,money,ranked,reason,reduce,visiblePlaces,visitStats,why,type Action,type SimpleAction,type Frequency,type PersonId,type PlaceId,type Screen,type State,type Tab} from './model';
+
+export interface ElsewhereProps {topInset?:number;bottomInset?:number;initialState?:State}
+const NAV: [Tab,IconName,string][]=[['home','house','Home'],['discover','compass','Discover'],['circles','users','Circles'],['budget','wallet','Budget'],['profile','user','Profile']];
+const BODY:Partial<Record<Screen,{top:number;gap:number}>>={login:{top:16,gap:20},interests:{top:20,gap:20},onFriends:{top:8,gap:16},home:{top:16,gap:16},discover:{top:6,gap:12},explore:{top:12,gap:14},hangout:{top:8,gap:10},hangCircles:{top:12,gap:12},match:{top:16,gap:16},noMatch:{top:16,gap:16},meetup:{top:28,gap:18},confirmed:{top:16,gap:16},budget:{top:20,gap:20},editBudget:{top:10,gap:12},budgetDone:{top:16,gap:16},friends:{top:16,gap:16},circles:{top:16,gap:16},editCircle:{top:12,gap:12},circlesDone:{top:16,gap:16},profile:{top:12,gap:18},editInterests:{top:12,gap:20}};
+/** A native implementation of the 21 original demo screens. No HTML/WebView. */
+export default class ElsewhereApp extends React.Component<ElsewhereProps,State>{
+ state:State=this.props.initialState??fresh();
+ private backSubscription?:NativeEventSubscription;
+ private matchTimer?:ReturnType<typeof setTimeout>;
+ private toastTimer?:ReturnType<typeof setTimeout>;
+ componentDidMount(){this.backSubscription=BackHandler.addEventListener('hardwareBackPress',()=>{if(this.state.sheet||this.state.hist.length||this.state.matching){this.send({type:'back'});return true;}return false;});}
+ componentWillUnmount(){this.backSubscription?.remove();clearTimeout(this.matchTimer);clearTimeout(this.toastTimer);}
+ componentDidUpdate(_p:ElsewhereProps,previous:State){
+  if(this.state.matching&&!previous.matching){clearTimeout(this.matchTimer);this.matchTimer=setTimeout(()=>this.send({type:'finishMatch'}),1400);}
+  if(!this.state.matching&&previous.matching)clearTimeout(this.matchTimer);
+  if(this.state.toastSerial!==previous.toastSerial){clearTimeout(this.toastTimer);if(this.state.toast){AccessibilityInfo.announceForAccessibility(this.state.toast);this.toastTimer=setTimeout(()=>this.send({type:'clearToast'}),2600);}}
+ }
+ send=(a:Action)=>this.setState(s=>reduce(s,a));
+ action=(type:SimpleAction)=>()=>this.send({type});
+ back=()=>this.send({type:'back'});
+ home=()=>this.send({type:'home'});
+ openPlace=(id:PlaceId)=>this.send({type:'place',id});
+ backButton=()=> <Round icon="chevron-left" onPress={this.back} label="Back"/>;
+ closeButton=()=> <Round icon="x" onPress={this.home} label="Close"/>;
+ input=(field:Extract<Action,{type:'input'}>['field'])=>(value:string)=>this.send({type:'input',field,value});
+ directions=()=>this.send({type:'toast',message:'Illustrated demo route · '+PLACES[this.state.place].mins+' min walk. No live directions.'});
+ share=async()=>{const p=PLACES[this.state.place];try{await Share.share({message:`I'm heading to ${p.name} today at 3pm (${p.mins} min walk). Join me?`});}catch{this.send({type:'toast',message:'Sharing is unavailable on this device.'});}};
+
+ renderLogin(){const s=this.state;return <>
+  <Brand/>
+  <Heading title="Good to see you again." sub="Make free time feel less routine." subSize={15} subLine={22}/>
+  <Picture id="f8f428" height={144} radius={24} label="Friends out exploring"/>
+  <Card style={{borderRadius:24,padding:16,gap:8,marginBottom:16}}>
+   <T size={12} line={17} weight="bold" color={C.mute}>Email</T>
+   <Field icon="mail" value={s.email} onChangeText={this.input('email')} placeholder="you@example.com" keyboardType="email-address" autoCapitalize="none" autoCorrect={false} autoComplete="email" accessibilityLabel="Email" testID="email"/>
+   <T size={12} line={17} weight="bold" color={C.mute} style={{marginTop:4}}>Password</T>
+   <Field icon="lock" value={s.pw} onChangeText={this.input('pw')} placeholder="••••••••" secureTextEntry={!s.showPw} autoCapitalize="none" autoCorrect={false} autoComplete="current-password" accessibilityLabel="Password" testID="password" onSubmitEditing={this.action('login')} returnKeyType="go" right={<Tap label={s.showPw?'Hide password':'Show password'} onPress={this.action('togglePw')}><Icon name={s.showPw?'eye':'eye-off'} size={18} color={C.mute}/></Tap>}/>
+   {s.loginErr?<ErrorMessage>{s.loginErr}</ErrorMessage>:null}
+   <Link onPress={this.action('forgot')} style={{marginTop:2,alignSelf:'flex-start'}}>Forgot password?</Link>
+  </Card>
+  <Col gap={12}><Button onPress={this.action('login')}>Log in</Button><Button ghost onPress={this.action('signup')}>Create an account</Button></Col>
+ </>;}
+ renderInterests(edit=false){const s=this.state,selected=edit?s.intDraft:s.interests;return <>
+  <Brand right={edit?this.backButton():undefined}/>
+  <Heading title={edit?'Edit interests':'What are you into?'} sub={edit?"Tell us what you'd love to try.":"Pick a few things you'd love to try."}/>
+  <Col gap={10}>{[0,2,4,6].map(i=><Row key={i} gap={10}>{INTERESTS.slice(i,i+2).map(([name,icon])=>{const on=selected.includes(name);return <Tap key={name} role="checkbox" selected={on} onPress={()=>this.send({type:edit?'draftInterest':'interest',value:name})} style={{flex:1,height:56,borderRadius:16,borderWidth:1,borderColor:on?C.pink:C.line,backgroundColor:on?C.blush2:C.card,flexDirection:'row',alignItems:'center',gap:8,paddingHorizontal:12}}><Icon name={icon} size={16} color={on?C.plum:'#302c30'}/><T size={14} line={18} weight="bold" color={on?C.plum:'#302c30'}>{name}</T></Tap>})}</Row>)}</Col>
+  {edit&&s.intErr?<ErrorMessage>Keep at least one interest.</ErrorMessage>:null}
+  <View style={{flex:1}}/>
+  {edit?<Button onPress={this.action('saveInterests')}>Save interests</Button>:<Col gap={12}>{s.intErr?<ErrorMessage>Pick at least one interest to continue.</ErrorMessage>:<T size={13} line={20} color={C.mute}>{s.interests.length?s.interests.length+' selected. ':''}You can change these later.</T>}<Button onPress={this.action('toFriends')}>Continue → Choose Friends</Button></Col>}
+ </>;}
+ renderOnFriends(){const s=this.state,q=s.friendQ.toLowerCase(),list=(['maya','jess','alex','sophie'] as PersonId[]).filter(k=>PEOPLE[k].name.toLowerCase().includes(q)&&!(s.addMode&&s.friends.includes(k)));return <>
+  <Brand/>
+  <Heading title="Better with friends." sub="Add people you'd be open to exploring with."/>
+  <Field search icon="search" iconSize={18} style={{height:48,borderRadius:16}} value={s.friendQ} onChangeText={this.input('friendQ')} placeholder="Search for friends..." accessibilityLabel="Search for friends" autoCorrect={false}/>
+  <Col gap={12}>{list.length?list.map(k=>{const on=s.onboardFriends.includes(k);return <Tap key={k} role="checkbox" selected={on} label={`${PEOPLE[k].name}, ${on?'selected':'not selected'}`} onPress={()=>this.send({type:'onboardFriend',id:k})} style={{height:76,borderRadius:20,borderWidth:1,borderColor:on?C.pink:C.line,backgroundColor:on?C.blush:C.card,paddingVertical:10,paddingHorizontal:12,flexDirection:'row',alignItems:'center',gap:12}}><Avatar id={k}/><Col gap={0} style={{flex:1}}><T size={16} line={21} weight="bold">{PEOPLE[k].name}</T><T size={13} line={18} color={C.mute}>{on?'Selected':'Not selected'}</T></Col><Check on={on}/></Tap>}):<T color={C.mute}>{s.addMode&&!q?'Everyone suggested is already your friend.':`No one matches “${s.friendQ}”.`}</T>}</Col>
+ </>;}
+ renderOnFriendsFooter(){const s=this.state;return <Col gap={12} style={{paddingTop:16,paddingHorizontal:20,paddingBottom:20+Math.max(0,(this.props.bottomInset??0)-17),borderTopWidth:1,borderTopColor:'#e7e0dd',backgroundColor:C.bg}}><Button ghost onPress={s.addMode?this.back:()=>this.send({type:'finishOnboard',skip:true})}>{s.addMode?'Cancel':'Skip for now'}</Button><Button onPress={()=>this.send({type:'finishOnboard'})}>{s.addMode?'Add to friends':'Finish → Home'}{s.onboardFriends.length?` (${s.onboardFriends.length})`:''}</Button></Col>;}
+ renderHome(){const s=this.state,stats=visitStats(s);return <>
+  <Brand/><Heading title="You have 1 hour free!" sub="A little opening. A new possibility."/>
+  <Button onPress={this.action('toMap')}>Explore Nearby</Button>
+  <Card onPress={()=>this.send({type:'tab',screen:'profile'})} style={{backgroundColor:C.sage,borderColor:C.sage}}><Row><BubbleIcon icon="map" color={C.plum} bg={C.card}/><Col gap={0} style={{flex:1}}><T size={15} line={20} weight="bold">Your map: {stats.places} places, {s.visits.length} visits</T><T size={12} line={17} color={C.mute}>See everywhere you've gone this month</T></Col><View style={{transform:[{rotate:'180deg'}]}}><Icon name="chevron-left" size={16} color={C.mute}/></View></Row></Card>
+  <Row style={{justifyContent:'space-between'}}><H2>Quick picks for you</H2><Link onPress={this.action('editInterests')}>Edit interests</Link></Row>
+  <Col gap={10}>{ranked(s).slice(0,3).map(k=>{const p=PLACES[k];return <Card key={k} onPress={()=>this.openPlace(k)} label={`View ${p.name}`}><Row><Picture id={p.thumb} height={76} style={{width:78}}/><Col gap={6} style={{flex:1}}><T serif size={20} line={26}>{p.name}</T><T size={12} line={17} color={C.mute}>{p.mins} mins away · {p.price}</T><T size={11} line={14} weight="bold" color={C.plum}>{reason(s,k)}</T></Col></Row></Card>})}</Col>
+  {s.lastVisit?<Chip icon="calendar" style={{height:undefined,minHeight:38,paddingVertical:10,paddingHorizontal:12,backgroundColor:C.sage}}>Next up: {s.lastVisit}</Chip>:null}
+ </>;}
+ renderDiscover(){const s=this.state,vis=visiblePlaces(s),nf=s.filter.price.length+(s.filter.walk<15?1:0),{c}=visitStats(s),rk=ranked(s),gk=rk.find(k=>!c[k])||rk[0],g=PLACES[gk];return <>
+  <Brand right={<View><Round icon="sliders-horizontal" iconSize={16} label="Filters" onPress={this.action('filters')}/>{nf?<View pointerEvents="none" style={{position:'absolute',top:-4,right:-4,width:16,height:16,borderRadius:8,backgroundColor:C.plum,alignItems:'center',justifyContent:'center'}}><T size={10} line={16} weight="bold" color="#fff">{nf}</T></View>:null}</View>}/>
+  <Heading title="Discover" sub="Browse places nearby. Tap one to see details."/>
+  <Field search icon="search" value={s.mapQ} onChangeText={this.input('mapQ')} placeholder="Search for places…" accessibilityLabel="Search for places" autoCorrect={false}/>
+  {!s.mapQ&&!nf?<><T size={12} line={17} weight="bold" color={C.mute} style={{marginBottom:-4}}>Picked for you · {reason(s,gk).replace('Because you like','you like')}</T><Card onPress={()=>this.openPlace(gk)} label={`View ${g.name}`} style={{gap:6}}><Picture id={g.big} height={100}/><Row style={{justifyContent:'space-between'}}><T serif size={23} line={30}>{g.name}</T>{!c[gk]?<Badge>New to you</Badge>:null}</Row><T color={C.mute}>{g.tag} {g.mins} min walk · {g.price}</T></Card></>:null}
+  <H2 size={16}>Nearby</H2>
+  {vis.length?<Col gap={10}>{Array.from({length:Math.ceil(vis.length/2)},(_,i)=><Row key={i} gap={10} style={{alignItems:'stretch'}}>{vis.slice(i*2,i*2+2).map(k=>{const p=PLACES[k];return <Card key={k} onPress={()=>this.openPlace(k)} label={`View ${p.name}`} style={{padding:10,borderRadius:16,flex:1,gap:6}}><Picture id={p.card||p.thumb} height={72} radius={10}/><T size={14} line={18}>{p.name}</T><Row gap={4}><Icon name="clock" size={12} color={C.mute}/><T size={11} line={14} color={C.mute}>{p.mins} mins · {p.price}</T></Row><T size={11} line={14} weight="bold" color={c[k]?C.nav:C.plum}>{c[k]?'Been '+c[k]+'×':'New to you'}</T></Card>})}{i===Math.floor(vis.length/2)&&vis.length%2?<View style={{flex:1}}/>:null}</Row>)}</Col>:<Card style={{padding:20,alignItems:'center',gap:4}}><T color={C.mute} style={{textAlign:'center'}}>Nothing nearby matches.</T><Link onPress={this.action('clearFilters')} size={14}>Clear search and filters</Link></Card>}
+ </>;}
+ renderExplore(){const s=this.state,p=PLACES[s.place],n=visitStats(s).c[s.place]||0,w=why(s,s.place);return <>
+  <Brand right={this.backButton()}/><Picture id={p.big} height={170} radius={20} label={p.name}/>
+  <Col gap={4}><T serif accessibilityRole="header" size={30} line={36}>{p.name}</T><T color={C.mute}>{p.tag}</T></Col>
+  <Row gap={8} style={{flexWrap:'wrap'}}><Chip icon="map-pin">{p.mins} min walk</Chip><Chip icon="wallet">{p.price}</Chip><Chip icon="clock">{p.dur.replace('About ','')}</Chip></Row>
+  {w.length?<Row style={{backgroundColor:C.blush,borderRadius:16,paddingVertical:10,paddingHorizontal:12}}><Icon name="sparkles" size={16} color={C.plum}/><T size={13} line={18} weight="bold" color={C.plum} style={{flex:1}}>Picked for you because you like {w.join(' and ')}</T></Row>:null}
+  <Card style={{gap:8}}><T size={14} line={19} weight="bold">Where it is</T><DetailMap place={s.place}/><T size={13} line={18} color={C.mute}>Stanford campus · {n?`You've been here ${n} time${n>1?'s':''}`:"You haven't been here yet"}</T></Card>
+  <Button onPress={this.action('plan')}>Plan a Visit</Button>
+ </>;}
+ placeSummary(mode:'vibe'|'match'|'solo'|'unmatched'='match'){const p=PLACES[this.state.place];return <Card style={{gap:8}}><Picture id={mode==='unmatched'?p.big+'-muted':p.big} height={100}/><T serif size={23} line={30}>{p.name}</T>{mode==='vibe'?<Chip icon="clock">{p.mins} min walk · {p.price} · {p.dur}</Chip>:mode==='unmatched'?<Chip icon="map-pin">{p.mins} min walk · {p.price}</Chip>:mode==='solo'?<><Chip icon="clock">Today · 3:00–4:00pm</Chip><Chip icon="map-pin">{p.mins} min walk</Chip></>:<Row gap={8}><Chip icon="clock" style={{flex:1}}>Today, 3:30 PM</Chip><Chip icon="map-pin" style={{flex:1}}>{p.mins} min walk</Chip></Row>}</Card>;}
+ renderHangout(){const s=this.state;return <>
+  <Brand right={this.backButton()}/><Heading title="Who would you like to go with?" sub="A little adventure nearby."/>
+  {this.placeSummary('vibe')}
+  <Card style={{gap:8}}><Col gap={0}><T size={16} line={21} weight="bold">Choose a vibe</T><T size={13} line={18} color={C.mute}>Pick how you want to play this one.</T></Col>
+   {(['solo','friends'] as const).map(mode=>{const on=s.mode===mode;return <Tap key={mode} selected={on} onPress={()=>this.send({type:'mode',value:mode})} style={{height:64,flexDirection:'row',alignItems:'center',gap:12,paddingVertical:10,paddingHorizontal:12,borderRadius:16,borderWidth:1,borderColor:on?C.pink:C.line,backgroundColor:on?C.blush:C.card}}><BubbleIcon icon={mode==='solo'?'user':'users'} size={40} iconSize={18} bg={on?C.pink:C.sand}/><Col gap={0} style={{flex:1}}><T size={15} line={20} weight="bold">{mode==='solo'?'Go solo':"See who's interested"}</T><T size={12} line={16} color={C.mute}>{mode==='solo'?'Keep it low-key and flexible.':'See if your circles want to go, too.'}</T></Col>{on?<Check on size={20}/>:null}</Tap>})}
+  </Card><Button onPress={this.action('hangContinue')}>Continue</Button>
+ </>;}
+ renderHangCircles(){const s=this.state;return <>
+  <Brand right={this.backButton()}/><Heading title="Who are you open to seeing?" sub="Only friends in selected circles can match with you for this event."/>
+  <Card style={{gap:12}}>{s.circles.map(c=>{const on=s.hangCircle===c.id,names=c.members.map(k=>PEOPLE[k].name),subtitle=names.length>3?names[0]+' + '+(names.length-1)+' more':names.join(', ')||'No one yet';return <Tap key={c.id} selected={on} onPress={()=>this.send({type:'hangCircle',id:c.id})} style={{height:67,borderRadius:16,borderWidth:1,borderColor:on?C.pink:C.line,backgroundColor:on?C.blush:C.card,paddingVertical:10,paddingHorizontal:12,flexDirection:'row',alignItems:'center',gap:12}}><View style={{width:74}}>{c.members.length?<AvatarStack members={c.members.slice(0,3)} size={30}/>:<BubbleIcon icon="users" size={30} iconSize={14} bg={c.bg}/>}</View><Col gap={0} style={{flex:1,minWidth:0}}><T size={16} line={21} weight="bold">{c.name}</T><T size={13} line={18} color={C.mute}>{subtitle}</T></Col><Check on={on}/></Tap>})}</Card>
+  {this.privacyNote('Your interest stays private until mutual.')}
+  <Button onPress={this.action('findMatch')}>Find a match</Button>
+ </>;}
+ privacyNote(text:string){return <Row gap={10} style={{backgroundColor:C.sage,borderRadius:16,padding:12}}><Icon name="lock" size={16} color={C.nav}/><T size={13} line={18} color={C.nav} style={{flex:1}}>{text}</T></Row>;}
+ renderMatch(){const s=this.state,p=PLACES[s.place];if(s.matching||!s.matchWith)return <><Heading title="Checking your circle…"/><T color={C.mute} style={{textAlign:'center'}}>Looking for someone who also wants to try {p.name}.</T><Row gap={6}>{[0,1,2].map(i=><View key={i} style={{width:8,height:8,borderRadius:4,backgroundColor:C.pink,opacity:1-i*.25}}/>)}</Row></>;
+ const f=PEOPLE[s.matchWith],c=circle(s,s.hangCircle);return <>
+  <Brand right={this.closeButton()}/><Heading title="It's a match!" size={32} sub={`You and ${f.name} both want to try ${p.name}.`}/>
+  <Row gap={26}><Col gap={4} style={{alignItems:'center'}}><Avatar id="you" size={60}/><T size={12} line={16} weight="bold" color={C.ink2}>You</T></Col><View style={{marginTop:-18}}><Icon name="heart" size={20} color={C.plum}/></View><Col gap={4} style={{alignItems:'center'}}><Avatar id={s.matchWith} size={60}/><T size={12} line={16} weight="bold" color={C.ink2}>{f.name}</T></Col><Badge icon="users" style={{marginTop:-18,alignSelf:'center'}}>{c.name}</Badge></Row>
+  {this.placeSummary()}<Col gap={4}><Button onPress={this.action('confirmMeetup')}>Confirm meetup</Button><Button ghost onPress={this.home}>Not now</Button></Col>
+ </>;}
+ renderNoMatch(){const s=this.state,p=PLACES[s.place],c=circle(s,s.hangCircle);return <>
+  <Brand right={this.closeButton()}/><Heading title="No one's free for this one" sub={c.members.length?`No one in ${c.name} wants to try ${p.name} right now.`:`There's no one in ${c.name} yet.`}/>
+  {this.placeSummary('unmatched')}{this.privacyNote('No one was told you were interested.')}
+  <Col gap={4}><Button onPress={this.action('goSolo')}>Go solo instead</Button><Button ghost onPress={this.action('otherCircle')}>Try another circle</Button><Button ghost icon="heart" onPress={this.action('notifyMe')}>Tell me if someone's in</Button></Col>
+ </>;}
+ renderMeetup(){const s=this.state,k=s.matchWith;if(!k)return this.renderNoMatch();const f=PEOPLE[k],p=PLACES[s.place],c=circle(s,s.hangCircle);return <>
+  <Brand right={this.closeButton()}/><Heading title="Meetup confirmed" sub={`A little serendipity. You’re meeting ${f.name} for ${p.name}.`}/>
+  {this.placeSummary()}<Row style={{backgroundColor:C.sage,borderRadius:16,paddingVertical:10,paddingHorizontal:12}}><Avatar id={k}/><Col gap={4} style={{alignItems:'flex-start'}}><Badge icon="users">{c.name}</Badge><T size={16} line={21} weight="bold">With {f.name} · confirmed</T></Col></Row>
+  <Col gap={4}><Button onPress={this.directions}>Open directions</Button><Button ghost onPress={this.home}>Done</Button></Col>
+ </>;}
+ renderConfirmed(){const s=this.state,p=PLACES[s.place],cost=COST[p.price];return <>
+  <Brand right={this.backButton()}/><Heading title="You're all set!" sub={`Your solo visit to ${p.name} is confirmed.`}/>
+  {this.placeSummary('solo')}{cost?<T size={13} line={20} color={C.mute} style={{marginTop:-4}}>About {money(cost)} added to {p.cat==='food'?'Food & Drinks':p.cat==='act'?'Activities':'Other'} in your budget.</T>:null}
+  <Col gap={8}><Button onPress={this.directions}>View Directions</Button><Button ghost icon="calendar-plus" onPress={this.action('calendar')}>Add to Calendar</Button><Button ghost icon="share-2" onPress={this.share}>Share</Button><Button onPress={this.home}>Done · Home</Button></Col>
+ </>;}
+ periodSelector(){const s=this.state;return <Segments<Frequency> items={FREQUENCIES.map(k=>({value:k,label:FREQ[k].label}))} value={s.budget.freq} onChange={value=>this.send({type:'frequency',value})}/>;}
+ budgetCategories(){const {sp}=budgetCalc(this.state);return <Col gap={8} style={{marginTop:8}}>{([['Food & Drinks',sp.food],['Activities',sp.act],['Other',sp.other]] as const).map(([label,n])=><Row key={label} style={{justifyContent:'space-between'}}><T size={14} line={18} weight="bold">{label}</T><T size={14} line={18} weight="bold" color={C.mute} style={{fontVariant:['tabular-nums']}}>{money(n)}</T></Row>)}</Col>;}
+ renderBudget(done=false){const s=this.state,B=budgetCalc(s),f=FREQ[B.f];return <>
+  <Brand right={done?this.closeButton():undefined}/>
+  <Heading title={done?'Budget updated':'Budget overview'} sub={done?`Your ${f.label.toLowerCase()} budget is set to ${money(B.amt)}. ${B.rem>=0?`You still have ${money(B.rem)} left for ${f.period}.`:`You're ${money(-B.rem)} over for ${f.period}.`}`:`Track your ${f.label.toLowerCase()} spending with a clear view of what’s left.`}/>
+  {!done?this.periodSelector():null}
+  <Card style={{gap:8}}><Row><BubbleIcon icon={done?'check':'wallet'}/><Col gap={0}><T size={16} line={21} weight="bold">{done?'Budget saved':f.title}</T><T size={13} line={18} color={C.mute}>{done&&s.lastSave!==null&&s.lastSave!==B.amt?`Was ${money(s.lastSave)}, now `:''}{money(B.amt)} {f.per}</T></Col></Row><Ring rem={B.rem} total={B.amt}/>{this.budgetCategories()}</Card>
+  {done?<Col gap={4}><Button onPress={this.action('budget')}>Done</Button><Button ghost onPress={this.home}>Home</Button></Col>:<Button onPress={this.action('editBudget')}>Edit Budget</Button>}
+ </>;}
+ renderEditBudget(){const s=this.state,B=budgetCalc(s),f=FREQ[B.f],d=s.draft,amt=d===null?'$—':money(d);return <>
+  <Brand right={this.backButton()}/><Heading title="Edit budget" sub={`Set your ${f.label.toLowerCase()} spending limit.`}/>
+  <Card style={{gap:8}}>{this.periodSelector()}<T size={14} line={18} weight="bold">{f.title}</T><Ring rem={B.amt-B.spent} total={B.amt}/>
+   <Chip icon="utensils">Food & Drinks {money(B.sp.food)}</Chip><Chip icon="ticket">Activities {money(B.sp.act)}</Chip><Chip icon="ellipsis">Other {money(B.sp.other)}</Chip>
+   <Row style={{justifyContent:'space-between',marginTop:4}}><T size={14} line={18} weight="bold" color={C.mute}>Proposed {f.label.toLowerCase()} amount</T><T size={14} line={18} weight="bold" color={C.plum} style={{fontVariant:['tabular-nums']}}>{amt}</T></Row>
+   <Row><Round icon="minus" iconSize={16} size={40} style={{borderRadius:20}} label="Decrease by $5" onPress={()=>this.send({type:'step',value:-5})}/><View style={{flex:1,height:40,borderRadius:20,backgroundColor:C.sage,alignItems:'center',justifyContent:'center'}}><T size={18} line={23} weight="bold" style={{fontVariant:['tabular-nums']}}>{amt}</T></View><Round icon="plus" iconSize={16} size={40} style={{borderRadius:20}} label="Increase by $5" onPress={()=>this.send({type:'step',value:5})}/></Row>
+   <Row gap={8}>{[25,50,75,'Custom' as const].map(value=>{const on=typeof value==='string'?s.customOpen:d===value&&!s.customOpen;return <Tap key={value} selected={on} onPress={typeof value==='string'?this.action('custom'):()=>this.send({type:'preset',value})} style={{flex:1,height:36,borderRadius:18,borderWidth:1,borderColor:on?C.pink:C.line,backgroundColor:on?C.blush:C.card,alignItems:'center',justifyContent:'center'}}><T size={13} line={17} weight="bold" color={on?C.plum:C.mute}>{typeof value==='string'?value:money(value)}</T></Tap>})}</Row>
+   {s.customOpen?<Row gap={10} style={{height:44,borderRadius:16,borderWidth:1,borderColor:C.line,backgroundColor:'#fff',paddingHorizontal:14}}><T color={C.mute}>$</T><Field value={s.customText} onChangeText={this.input('customText')} keyboardType="decimal-pad" placeholder="Enter an amount" accessibilityLabel="Custom amount" style={{flex:1,height:40,borderWidth:0,paddingHorizontal:0}}/></Row>:null}
+   {s.budErr?<ErrorMessage>Please choose an amount.</ErrorMessage>:null}
+  </Card><Button onPress={this.action('saveBudget')}>Save changes</Button>
+ </>;}
+ friendsTabs(friends=false){return <Segments items={[{value:'friends',label:'My Friends'},{value:'circles',label:'My Circles'}]} value={friends?'friends':'circles'} height={38} variant="blush" onChange={value=>this.send({type:value==='friends'?'friendsTab':'circles'})}/>;}
+ renderFriends(){const s=this.state;return <>
+  <Brand/><Heading title="Friends" sub="Manage your close friends and circles."/>{this.friendsTabs(true)}
+  <Card style={{padding:0}}>{s.friends.map((k,i)=><Row key={k} style={{padding:12,...(i?{borderTopWidth:1,borderTopColor:C.blush}:{})}}><Avatar id={k} size={48}/><Col gap={0} style={{flex:1}}><T size={16} line={21} weight="bold">{PEOPLE[k].name}</T><T size={13} line={18} color={C.mute}>{circleOf(s,k)}</T></Col></Row>)}</Card>
+  <Button ghost icon="plus" style={{marginTop:4}} onPress={this.action('friendsAdd')}>Add friends</Button>
+ </>;}
+ renderCircles(){const s=this.state;return <>
+  <Brand/><Heading title="My Circles" sub="Keep your people close, in your own way."/>{this.friendsTabs()}
+  <Col gap={12}>{s.circles.map(c=><Card key={c.id} style={{gap:10}}><Row><Tap onPress={()=>this.send({type:'editCircle',id:c.id})} label={`Edit ${c.name}`} style={{flex:1,flexDirection:'row',alignItems:'center',gap:10}}><BubbleIcon icon="users" size={36} iconSize={18} bg={c.bg}/><Col gap={0}><T size={16} line={21} weight="bold">{c.name}</T><T size={12} line={16} color={C.mute}>{c.members.length} {c.members.length===1?'person':'people'}</T></Col></Tap><Round icon="pencil" iconSize={13} size={32} label={`Edit ${c.name}`} onPress={()=>this.send({type:'editCircle',id:c.id})} style={{borderWidth:0,backgroundColor:c.id==='acq'?C.sage:C.sand}}/></Row>{c.members.length?<AvatarStack members={c.members.slice(0,6)}/>:null}</Card>)}</Col>
+ </>;}
+ renderEditCircle(){const s=this.state,c=circle(s,s.editCircle),list=s.friends.filter(k=>PEOPLE[k].name.toLowerCase().includes(s.circleQ.toLowerCase()));return <>
+  <Brand right={this.backButton()}/><Heading title="Edit Circle" sub={`Choose who stays in ${c.name}.`}/>
+  <Field search icon="search" iconSize={18} style={{height:48,borderRadius:16}} value={s.circleQ} onChangeText={this.input('circleQ')} placeholder="Search friends" accessibilityLabel="Search friends"/>
+  <Card style={{gap:10}}>{list.length?list.map(k=>{const on=s.circleDraft.includes(k),other=s.circles.find(x=>x.id!==c.id&&x.members.includes(k));return <Tap key={k} role="checkbox" selected={on} label={`${PEOPLE[k].name}, ${on?'selected':'not selected'}`} onPress={()=>this.send({type:'circleMember',id:k})} style={{height:72,borderRadius:16,borderWidth:1,borderColor:on?C.pink:'transparent',backgroundColor:on?C.blush:C.card,paddingHorizontal:12,paddingVertical:10,flexDirection:'row',alignItems:'center',gap:12}}><Avatar id={k}/><Col gap={0} style={{flex:1}}><T size={16} line={21} weight="bold">{PEOPLE[k].name}</T><T size={13} line={18} color={C.mute}>{on?'Selected':other?'In '+other.name:'Not selected'}</T></Col><Check on={on}/></Tap>}):<T color={C.mute} style={{margin:8}}>No friends match “{s.circleQ}”.</T>}</Card>
+  <Button onPress={this.action('saveCircle')}>Done</Button>
+ </>;}
+ renderCirclesDone(){const s=this.state;return <>
+  <Brand right={this.closeButton()}/><Heading title="Circles updated!" sub="Your social circles are refreshed and ready for the next hangout."/>
+  <Card style={{gap:8}}><T serif size={23} line={30}>Circle summary</T>{s.circles.map(c=><Row key={c.id} style={{backgroundColor:C.sage,borderRadius:16,padding:8,height:55}}><Icon name="users" size={16}/><Col gap={0} style={{flex:1}}><T size={16} line={21} weight="bold">{c.name}</T><T size={12} line={16} color={C.nav}>{c.members.length?c.members.map(k=>PEOPLE[k].name).join(', '):'0 people'}</T></Col><View style={{minWidth:28,height:24,paddingHorizontal:8,borderRadius:999,backgroundColor:C.blush,alignItems:'center',justifyContent:'center'}}><T size={12} line={24} weight="bold" color={C.plum}>{c.members.length}</T></View></Row>)}</Card>
+  <Col gap={4}><Button onPress={this.action('circles')}>Done</Button><Button ghost onPress={this.home}>Home</Button></Col>
+ </>;}
+ renderProfile(){const s=this.state,st=visitStats(s),recent=[...s.visits].reverse(),srow:ViewStyle={paddingVertical:12};return <>
+  <Brand/>
+  <Row><Avatar id="you" size={60}/><Col gap={0} style={{minWidth:0,flex:1}}><T accessibilityRole="header" size={26} line={32} weight="semibold" color={C.plum} style={{letterSpacing:-.45}}>{displayName(s)}</T><T size={13} line={18} color={C.mute}>{s.email||'Stanford campus'}</T></Col></Row>
+  <Col gap={10}><Row style={{justifyContent:'space-between'}}><H2>Your map</H2><Segments items={[{value:'map' as const,label:'Map'},{value:'list' as const,label:'List'}]} value={s.mapView} onChange={value=>this.send({type:'mapView',value})} height={30} style={{width:140}}/></Row>
+   <Card style={{gap:10}}>{s.mapView==='map'?<><VisitMap state={s} onPlace={this.openPlace}/><T size={12} line={17} color={C.mute}>Bigger circles are places you return to. The line follows the order you went. Dashed circles are still new to you.</T></>:<Col gap={0}>{recent.map((v,i)=>{const p=PLACES[v.p];return <Tap key={i} onPress={()=>this.openPlace(v.p)} style={{flexDirection:'row',alignItems:'center',gap:12,paddingVertical:12,...(i?{borderTopWidth:1,borderTopColor:C.blush}:{})}}><Picture id={p.thumb} height={44} radius={10} style={{width:44}}/><Col gap={0} style={{flex:1}}><T size={14} line={19} weight="bold">{p.name}</T><T size={12} line={16} color={C.mute}>{v.d}{v.w?' · with '+PEOPLE[v.w].name:' · solo'}</T></Col></Tap>})}</Col>}
+    <Row gap={8}>{[[String(st.places),'places'],[(st.mins/60).toFixed(1)+'h','out exploring'],[String(st.withF),'with friends']].map(([val,label])=><Col key={label} gap={0} style={{flex:1,backgroundColor:C.sand,borderRadius:14,paddingVertical:8,paddingHorizontal:4,alignItems:'center'}}><T size={18} line={22} weight="bold" style={{fontVariant:['tabular-nums']}}>{val}</T><T size={11} line={14} color={C.mute}>{label}</T></Col>)}</Row>
+    <T size={13} line={18}>Your spot: <T size={13} line={18} weight="bold">{PLACES[st.top].name}</T>, {st.c[st.top]} visits.</T>
+   </Card>
+  </Col>
+  <Col gap={10}><Row style={{justifyContent:'space-between'}}><H2>Interests</H2><Link onPress={this.action('editInterests')}>Edit</Link></Row><Card style={{flexDirection:'row',flexWrap:'wrap',gap:8}}>{s.interests.length?s.interests.map(n=>{const icon=INTERESTS.find(x=>x[0]===n)?.[1]||'sparkles';return <Row key={n} gap={6} style={{height:30,paddingHorizontal:10,borderRadius:15,backgroundColor:C.blush2}}><Icon name={icon} size={14} color={C.plum}/><T size={12} line={16} weight="bold" color={C.plum}>{n}</T></Row>}):<T size={13} line={18} color={C.mute}>No interests yet. Add a few so picks fit you.</T>}</Card></Col>
+  <Col gap={10}><H2>Calendar</H2><Card style={{paddingVertical:4,paddingHorizontal:12}}>
+   <Row style={srow}><BubbleIcon icon="calendar" size={36} iconSize={18}/><Col gap={0} style={{flex:1}}><T size={14} line={19} weight="bold">Sync my calendar</T><T size={12} line={16} color={C.mute}>{s.calSync?'Free time today: 3:00–4:00pm':'Turn on to find your free hours'}</T></Col><Toggle on={s.calSync} label="Sync my calendar" onPress={()=>this.send({type:'toggle',field:'calSync'})}/></Row>
+   {s.plans.length?s.plans.map((p,i)=><Row key={i} style={{...srow,borderTopWidth:1,borderTopColor:C.blush}}><Picture id={PLACES[p.p].thumb} height={36} radius={10} style={{width:36}}/><Col gap={0} style={{flex:1,minWidth:0}}><T size={14} line={19} weight="bold">{PLACES[p.p].name}</T><T size={12} line={16} color={C.mute}>{p.when}{p.w?' · with '+PEOPLE[p.w].name:''}</T></Col>{p.cal?<Badge icon="check" style={{alignSelf:'center'}}>Added</Badge>:<Tap label={`Add ${PLACES[p.p].name} to prototype calendar`} onPress={()=>this.send({type:'addCalendar',value:i})}><Chip icon="calendar-plus" style={{paddingHorizontal:10}}>Add</Chip></Tap>}</Row>):<Row style={{...srow,borderTopWidth:1,borderTopColor:C.blush}}><T size={13} line={18} color={C.mute}>No plans yet. Plans you confirm show up here.</T></Row>}
+  </Card></Col>
+  <Col gap={10}><H2>Settings</H2><Card style={{paddingVertical:4,paddingHorizontal:12}}><Row style={srow}><T size={14} line={19} weight="bold" style={{flex:1}}>Free-time nudges</T><Toggle on={s.notif} label="Free-time nudges" onPress={()=>this.send({type:'toggle',field:'notif'})}/></Row><Row style={{...srow,borderTopWidth:1,borderTopColor:C.blush}}><Tap onPress={()=>this.send({type:'tab',screen:'budget'})} style={{flex:1}}><T size={14} line={19} weight="bold">Spending budget</T></Tap><T size={13} line={18} color={C.mute}>{money(s.budget.amt[s.budget.freq])} {FREQ[s.budget.freq].per}</T></Row></Card><Button ghost icon="log-out" onPress={this.action('logout')}>Log out</Button></Col>
+ </>;}
+ renderSheet(){const s=this.state;if(!s.sheet)return null;return <View accessibilityViewIsModal style={{position:'absolute',top:0,left:0,right:0,bottom:0,justifyContent:'flex-end',zIndex:15}}><Pressable onPress={this.action('closeSheet')} accessibilityRole="button" accessibilityLabel="Close dialog" style={{position:'absolute',top:0,left:0,right:0,bottom:0,backgroundColor:'rgba(41,37,36,.35)'}}/><Col gap={14} style={{backgroundColor:C.bg,borderTopLeftRadius:24,borderTopRightRadius:24,padding:20,paddingBottom:20+(this.props.bottomInset??0)}}>
+  {s.sheet==='filters'?<><Row style={{justifyContent:'space-between'}}><H2>Filters</H2><Round icon="x" iconSize={16} label="Close filters" onPress={this.action('closeSheet')}/></Row><T size={12} line={17} weight="bold" color={C.mute}>Price</T><Segments items={(['Free','$','$$'] as const).map(value=>({value,label:value}))} value={s.filter.price} onChange={value=>this.send({type:'price',value})}/><T size={12} line={17} weight="bold" color={C.mute}>Walking time</T><Segments items={[{value:6,label:'6 min'},{value:10,label:'10 min'},{value:15,label:'Any'}]} value={s.filter.walk} onChange={value=>this.send({type:'walk',value})}/><Row gap={10}><Button ghost style={{flex:1,width:undefined}} onPress={this.action('clearFilters')}>Clear</Button><Button style={{flex:2,width:undefined}} onPress={this.action('closeSheet')}>Show {visiblePlaces(s).length} places</Button></Row></>:<><H2>Reset your password</H2><T color={C.mute}>We'll email a reset link to the address below.</T><Field icon="mail" value={s.resetEmail} onChangeText={this.input('resetEmail')} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} placeholder="you@example.com" accessibilityLabel="Reset email"/>{s.resetError?<ErrorMessage>Enter a valid email address.</ErrorMessage>:null}<Button onPress={this.action('sendReset')}>Send reset link</Button></>}
+ </Col></View>;}
+ renderScreen(){switch(this.state.screen){case 'login':return this.renderLogin();case 'interests':return this.renderInterests();case 'editInterests':return this.renderInterests(true);case 'onFriends':return this.renderOnFriends();case 'home':return this.renderHome();case 'discover':return this.renderDiscover();case 'explore':return this.renderExplore();case 'hangout':return this.renderHangout();case 'hangCircles':return this.renderHangCircles();case 'match':return this.renderMatch();case 'noMatch':return this.renderNoMatch();case 'meetup':return this.renderMeetup();case 'confirmed':return this.renderConfirmed();case 'budget':return this.renderBudget();case 'editBudget':return this.renderEditBudget();case 'budgetDone':return this.renderBudget(true);case 'friends':return this.renderFriends();case 'circles':return this.renderCircles();case 'editCircle':return this.renderEditCircle();case 'circlesDone':return this.renderCirclesDone();case 'profile':return this.renderProfile();}}
+ render(){const s=this.state,opt=BODY[s.screen]||{top:12,gap:16},tab=activeTab(s),bottom=this.props.bottomInset??0,checking=s.screen==='match'&&s.matching;return <View testID="elsewhere-app" style={{flex:1,backgroundColor:C.bg,paddingTop:this.props.topInset??0}}>
+  <StatusBar barStyle="dark-content" backgroundColor={C.bg}/>
+  <KeyboardAvoidingView style={{flex:1}} behavior={Platform.OS==='ios'?'padding':undefined}>
+   <ScrollView key={s.screen} testID={`screen-${s.screen}`} style={{flex:1}} contentContainerStyle={{flexGrow:1,paddingTop:opt.top,paddingHorizontal:20,paddingBottom:20+(!tab&&s.screen!=='onFriends'?Math.max(0,bottom-17):0),gap:opt.gap,...(checking?{justifyContent:'center',alignItems:'center'}:{})}} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentInsetAdjustmentBehavior="never" automaticallyAdjustContentInsets={false}>
+    {this.renderScreen()}
+   </ScrollView>
+   {s.screen==='onFriends'?this.renderOnFriendsFooter():tab?<View testID="tab-bar" style={{height:57+Math.max(17,bottom),flexShrink:0,backgroundColor:C.sage2,flexDirection:'row',paddingTop:18,paddingHorizontal:10}}>{NAV.map(([id,icon,label])=><Tap key={id} role="tab" selected={id===tab} label={label} onPress={()=>this.send({type:'tab',screen:id})} style={{flex:1,height:39,alignItems:'center',gap:4}}><Icon name={icon} size={22} color={id===tab?C.plum:C.nav}/><T size={10} line={13} weight="bold" color={id===tab?C.plum:C.nav}>{label}</T></Tap>)}</View>:null}
+   {this.renderSheet()}
+   {s.toast?<View pointerEvents="none" accessibilityLiveRegion="polite" style={{position:'absolute',left:20,right:20,bottom:88+Math.max(0,bottom-17),borderRadius:14,paddingVertical:12,paddingHorizontal:14,backgroundColor:C.ink,flexDirection:'row',gap:8,alignItems:'center',zIndex:20}}><Icon name="check" size={16} color="#fff"/><T size={13} line={18} weight="semibold" color="#fff" style={{flex:1}}>{s.toast}</T></View>:null}
+  </KeyboardAvoidingView>
+ </View>;}
+}
