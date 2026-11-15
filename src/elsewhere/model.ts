@@ -2,6 +2,15 @@
  * These are seeded fixtures, NOT live friend availability, authentication or venues.
  * Keeping the model separate makes the original three tasks independently testable.
  */
+import {
+    DEFAULT_BUDGET_PREFS,
+    demoPriceToTier,
+    priceFitsBudget,
+    type BudgetInterest,
+    type BudgetPreferences,
+    type BudgetTier,
+    type PlacePriceTier,
+  } from './pricing';
 export type PlaceId = 'matcha' | 'gallery' | 'bookstore' | 'cattown' | 'golf';
 export type PersonId = 'tom' | 'jake' | 'sarah' | 'lynn' | 'maya' | 'jess' | 'alex' | 'sophie';
 export type Frequency = 'daily' | 'weekly' | 'monthly';
@@ -40,12 +49,14 @@ export interface State {
  sheet:null|'filters'|'forgot';resetEmail:string;resetError:boolean;
  mode:'friends'|'solo';hangCircle:CircleId;matchWith:PersonId|null;matching:boolean;
  budget:{freq:Frequency;amt:Record<Frequency,number>;spent:Record<Frequency,Record<Category,number>>};
+ budgetPrefs: BudgetPreferences;
  draft:number|null;customOpen:boolean;customText:string;budErr:boolean;lastSave:number|null;
  editCircle:CircleId;circleDraft:PersonId[];circleQ:string;
  lastVisit:string|null;visits:Visit[];plans:Plan[];calSync:boolean;notif:boolean;intDraft:string[];mapView:'map'|'list';
  toast:string;toastSerial:number;
 }
 export function fresh():State {return {
+budgetPrefs: { ...DEFAULT_BUDGET_PREFS }, // budget slider prefs
  screen:'login',hist:[],email:'',pw:'',showPw:false,loginErr:'',
  interests:[],intErr:false,onboardFriends:[],friendQ:'',addMode:false,
  friends:['tom','jake','sarah','lynn'],
@@ -64,20 +75,26 @@ export const circleOf=(s:State,k:PersonId)=>s.circles.find(c=>c.members.includes
 export const displayName=(s:State)=>{const n=s.email.split('@')[0].split(/[._\d+-]/)[0];return n?n[0].toUpperCase()+n.slice(1):'You'};
 export function visitStats(s:State){const c:Partial<Record<PlaceId,number>>={};s.visits.forEach(v=>c[v.p]=(c[v.p]||0)+1);const ids=Object.keys(c) as PlaceId[];const top=[...ids].sort((a,b)=>(c[b]||0)-(c[a]||0))[0]||'matcha';return {c,places:ids.length,top,mins:s.visits.reduce((a,v)=>a+parseInt(PLACES[v.p].dur.replace(/\D/g,'')),0),withF:s.visits.filter(v=>v.w).length};}
 export const why=(s:State,k:PlaceId)=>TAGS[k].filter(t=>s.interests.includes(t));
-export function ranked(s:State){const vc=visitStats(s).c,sur=s.interests.includes('Surprise me');const pool=PLACE_IDS.map(k=>({k,s:why(s,k).length*2+(sur&&!vc[k]?1:0)})).sort((a,b)=>b.s-a.s||PLACES[a.k].mins-PLACES[b.k].mins);const out:PlaceId[]=[],seen=new Set<string>();while(pool.length){let i=pool.findIndex(x=>x.s>0&&why(s,x.k).some(t=>!seen.has(t)));if(i<0)i=0;const [x]=pool.splice(i,1);why(s,x.k).forEach(t=>seen.add(t));out.push(x.k)}return out;}
+export function budgetCategoryForPlace(k:PlaceId):BudgetInterest {const p=PLACES[k],tags=TAGS[k];if(p.cat==='food')return 'food';if(tags.includes('Outdoors'))return 'outdoors';if(tags.includes('Art'))return 'arts';if(tags.includes('Wellness'))return 'wellness';return 'activities';}
+export function placePriceTier(k:PlaceId):PlacePriceTier {return demoPriceToTier(PLACES[k].price);}
+export function placeBudgetMatch(s:State,k:PlaceId):boolean|null {return priceFitsBudget(placePriceTier(k),s.budgetPrefs[budgetCategoryForPlace(k)]);}
+export function ranked(s:State){const vc=visitStats(s).c,sur=s.interests.includes('Surprise me');const pool=PLACE_IDS.map(k=>({k,s:why(s,k).length*2+(sur&&!vc[k]?1:0)})).sort((a,b)=>b.s-a.s||PLACES[a.k].mins-PLACES[b.k].mins);const out:PlaceId[]=[],seen=new Set<string>();while(pool.length){let i=pool.findIndex(x=>x.s>0&&why(s,x.k).some(t=>!seen.has(t)));if(i<0)i=0;const [x]=pool.splice(i,1);why(s,x.k).forEach(t=>seen.add(t));out.push(x.k)}return out.map((k,index)=>({k,index,match:placeBudgetMatch(s,k)})).sort((a,b)=>{const priority=(match:boolean|null)=>match===true?0:match===null?1:2;return priority(a.match)-priority(b.match)||a.index-b.index;}).map(item=>item.k);}
 export function reason(s:State,k:PlaceId){const w=why(s,k);return w.length?'Because you like '+w.join(' and '):s.interests.includes('Surprise me')&&!visitStats(s).c[k]?'Something new for you':'Popular nearby';}
 export function budgetCalc(s:State){const b=s.budget,f=b.freq,sp=b.spent[f],spent=sp.food+sp.act+sp.other;return {f,amt:b.amt[f],sp,spent,rem:b.amt[f]-spent};}
-export function visiblePlaces(s:State){const q=s.mapQ.trim().toLowerCase(),f=s.filter,r=ranked(s);return PLACE_IDS.filter(k=>{const p=PLACES[k];return(!q||p.name.toLowerCase().includes(q))&&(!f.price.length||f.price.includes(p.price))&&p.mins<=f.walk}).sort((a,b)=>r.indexOf(a)-r.indexOf(b));}
+export function visiblePlaces(s:State){const q=s.mapQ.trim().toLowerCase(),f=s.filter,r=ranked(s);return PLACE_IDS.filter(k=>{const p=PLACES[k];return(!q||p.name.toLowerCase().includes(q))&&(!f.price.length||f.price.includes(p.price))&&p.mins<=f.walk&&placeBudgetMatch(s,k)!==false}).sort((a,b)=>r.indexOf(a)-r.indexOf(b));}
 export function activeTab(s:State):Tab|undefined {if(s.screen==='explore'){const prev=s.hist[s.hist.length-1];if(prev&&TAB_OF[prev])return TAB_OF[prev];}return TAB_OF[s.screen];}
 export type InputField='email'|'pw'|'friendQ'|'mapQ'|'circleQ'|'resetEmail'|'customText';
 export type SimpleAction = 'back'|'home'|'togglePw'|'login'|'signup'|'forgot'|'sendReset'|'toFriends'|'toMap'|'editInterests'|'saveInterests'|'friendsAdd'|'filters'|'closeSheet'|'clearFilters'|'plan'|'hangContinue'|'findMatch'|'finishMatch'|'goSolo'|'otherCircle'|'notifyMe'|'confirmMeetup'|'calendar'|'budget'|'editBudget'|'custom'|'saveBudget'|'circles'|'friendsTab'|'saveCircle'|'logout'|'clearToast';
-export type Action = {type:SimpleAction}|{type:'input';field:InputField;value:string}|{type:'go';screen:Screen}|{type:'tab';screen:Tab}|{type:'place';id:PlaceId}|{type:'interest'|'draftInterest';value:string}|{type:'onboardFriend'|'circleMember';id:PersonId}|{type:'finishOnboard';skip?:boolean}|{type:'mode';value:'solo'|'friends'}|{type:'hangCircle'|'editCircle';id:CircleId}|{type:'frequency';value:Frequency}|{type:'preset'|'step'|'walk'|'addCalendar';value:number}|{type:'price';value:Price}|{type:'mapView';value:'map'|'list'}|{type:'toggle';field:'calSync'|'notif'}|{type:'toast';message:string};
+export type Action = {type:SimpleAction}| {
+    type: 'budgetTier';
+    category: BudgetInterest;
+    value: BudgetTier;
+  } | {type:'input';field:InputField;value:string}|{type:'go';screen:Screen}|{type:'tab';screen:Tab}|{type:'place';id:PlaceId}|{type:'interest'|'draftInterest';value:string}|{type:'onboardFriend'|'circleMember';id:PersonId}|{type:'finishOnboard';skip?:boolean}|{type:'mode';value:'solo'|'friends'}|{type:'hangCircle'|'editCircle';id:CircleId}|{type:'frequency';value:Frequency}|{type:'preset'|'step'|'walk'|'addCalendar';value:number}|{type:'price';value:Price}|{type:'mapView';value:'map'|'list'}|{type:'toggle';field:'calSync'|'notif'}|{type:'toast';message:string};
 const flip=<T,>(a:T[],v:T):T[]=>a.includes(v)?a.filter(x=>x!==v):[...a,v];
 function enter(s:State,screen:Screen,replace=false){if(!replace&&s.screen!==screen)s.hist.push(s.screen);s.screen=screen;s.sheet=null;s.toast='';if(screen!=='match')s.matching=false;}
 function root(s:State,screen:Screen){s.hist=[];enter(s,screen,true);}
-function notify(s:State,text:string){s.toast=text;s.toastSerial++;}
+function notify(s:State,text:string){s.toast=text;s.toastSerial++;}export function reduce(state:State,a:Action):State {
 function confirm(s:State,friend?:PersonId){const p=PLACES[s.place],amt=COST[p.price];FREQUENCIES.forEach(f=>s.budget.spent[f][p.cat]+=amt);s.visits.push({p:s.place,d:'Today',...(friend?{w:friend}:{})});s.plans.unshift({p:s.place,when:friend?'Today · 3:30pm':'Today · 3:00–4:00pm',cal:false,...(friend?{w:friend}:{})});s.lastVisit=p.name+(friend?' with '+PEOPLE[friend].name+' · 3:30pm':' · Today 3:00pm');enter(s,friend?'meetup':'confirmed');}
-export function reduce(state:State,a:Action):State {
  const s:State=JSON.parse(JSON.stringify(state));
  switch(a.type){
  case 'input':s[a.field]=a.value;if(a.field==='email'||a.field==='pw')s.loginErr='';if(a.field==='resetEmail')s.resetError=false;if(a.field==='customText'){const v=Number(a.value.trim());s.draft=a.value.trim()!==''&&Number.isFinite(v)?Math.round(v*100)/100:null;s.budErr=false;}break;
@@ -117,6 +134,7 @@ export function reduce(state:State,a:Action):State {
  case 'confirmMeetup':if(s.screen==='match'&&!s.matching&&s.matchWith)confirm(s,s.matchWith);break;
  case 'calendar':{const p=s.plans.find(x=>x.p===s.place);if(p)p.cal=true;notify(s,'Added to your prototype calendar.');break;}
  case 'addCalendar':if(s.plans[a.value])s.plans[a.value].cal=true;notify(s,'Added to your prototype calendar.');break;
+ case 'budgetTier':s.budgetPrefs[a.category]=a.value;break;
  case 'budget':root(s,'budget');break;
  case 'editBudget':s.draft=null;s.customOpen=false;s.customText='';s.budErr=false;enter(s,'editBudget');break;
  case 'frequency':s.budget.freq=a.value;if(s.screen==='editBudget'){s.draft=null;s.customOpen=false;s.customText='';s.budErr=false;}break;

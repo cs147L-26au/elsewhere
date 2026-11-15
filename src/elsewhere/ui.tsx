@@ -1,5 +1,5 @@
 import React from 'react';
-import {Image, Pressable, Text, TextInput, View, type ImageStyle, type LayoutChangeEvent, type NativeSyntheticEvent, type TextLayoutEventData, type StyleProp, type TextInputProps, type TextProps, type TextStyle, type ViewStyle} from 'react-native';
+import {Image, Pressable, Text, TextInput, View, type ImageStyle, type LayoutChangeEvent, type NativeSyntheticEvent, type TextLayoutEvent, type StyleProp, type TextInputProps, type TextProps, type TextStyle, type ViewStyle,  PanResponder} from 'react-native';
 import Svg, {Circle} from 'react-native-svg';
 import {C,F} from './theme';
 import {Icon,Logo,type IconName} from './icons';
@@ -26,8 +26,7 @@ export function Brand({right}: {right?:React.ReactNode}){return <Row style={{jus
 class BalancedTitle extends React.Component<{title:string;size:number;line:number},{width:number;measurements:number[]}> {
  state={width:0,measurements:[] as number[]};
  onLayout=(event:LayoutChangeEvent)=>{const width=event.nativeEvent.layout.width;if(Math.abs(width-this.state.width)>.5)this.setState({width});};
- onMeasure=(event:NativeSyntheticEvent<TextLayoutEventData>)=>{const measurements=event.nativeEvent.lines.map(line=>line.width);if(measurements.join(',')!==this.state.measurements.join(','))this.setState({measurements});};
- render(){const {title,size,line}=this.props,parts=candidates(title);const output=balancedLines(title,this.state.measurements,this.state.width);return <View onLayout={this.onLayout} style={{overflow:'hidden'}}>
+ onMeasure=(event:TextLayoutEvent)=>{const measurements=event.nativeEvent.lines.map(line=>line.width);if(measurements.join(',')!==this.state.measurements.join(','))this.setState({measurements});}; render(){const {title,size,line}=this.props,parts=candidates(title);const output=balancedLines(title,this.state.measurements,this.state.width);return <View onLayout={this.onLayout} style={{overflow:'hidden'}}>
   <T accessibilityRole="header" size={size} line={line} weight="semibold" color={C.plum} textBreakStrategy="balanced" style={{letterSpacing:-.45}}>{output}</T>
   <View key={title+size+line} accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" pointerEvents="none" style={{position:'absolute',top:0,left:0,width:10000,opacity:0}}><T onTextLayout={this.onMeasure} size={size} line={line} weight="semibold" style={{letterSpacing:-.45}}>{parts.items.map(p=>p.text).join('\n')}</T></View>
  </View>;}
@@ -54,3 +53,38 @@ export function Segments<TValue extends string|number>({items,value,onChange,hei
 export function Ring({rem,total}: {rem:number;total:number}){const r=53.4,c=2*Math.PI*r,frac=total>0?Math.max(0,Math.min(1,rem/total)):0;return <View accessibilityLabel={`${rem} of ${total} dollars remaining`} style={{height:120,width:120,alignSelf:'center'}}><Svg height={120} width={120} viewBox="0 0 120 120"><Circle cx={60} cy={60} r={r} fill="none" stroke={C.sage2} strokeWidth={13.2}/><Circle cx={60} cy={60} r={r} fill="none" stroke={C.pink} strokeWidth={13.2} strokeDasharray={`${c*frac} ${c}`} transform="rotate(-90 60 60)"/></Svg><View style={{position:'absolute',top:0,left:0,right:0,bottom:0,alignItems:'center',justifyContent:'center'}}><T size={14} line={20} weight="bold" color={C.ink2} style={{textAlign:'center',fontVariant:['tabular-nums']}}>{rem<0?'$'+(-rem)+' over':'$'+rem+' of $'+total}</T><T size={12} line={16} color={C.mute}>{rem<0?'budget':'remaining'}</T></View></View>;}
 export function Toggle({on,onPress,label}: {on:boolean;onPress:()=>void;label:string}){return <Pressable accessibilityRole="switch" accessibilityState={{checked:on}} accessibilityLabel={label} hitSlop={8} onPress={onPress} style={{width:44,height:26,borderRadius:13,backgroundColor:on?C.pink:C.line,flexShrink:0}}><View style={{position:'absolute',top:3,left:on?21:3,width:20,height:20,borderRadius:10,backgroundColor:C.card,shadowColor:'#000',shadowOffset:{width:0,height:1},shadowOpacity:.2,shadowRadius:1,elevation:1}}/></Pressable>;}
 export function ErrorMessage({children}:UIChildren){return <T accessibilityRole="alert" size={13} line={18} weight="semibold" color={C.error}>{children}</T>;}
+export function TierSlider({value,onChange,labels,label}:{value:number;onChange:(v:number)=>void;labels:readonly string[];label:string}){
+    const THUMB=28,PAD=THUMB/2+2,n=labels.length;
+    const [width,setWidth]=React.useState(0);
+    // PanResponder is created once, so it reads fresh values through this ref
+    const live=React.useRef({width:0,value,onChange});
+    live.current={width,value,onChange};
+    const pick=(x:number)=>{
+     const {width:w,value:v,onChange:cb}=live.current,span=w-2*PAD;
+     if(span<=0)return;
+     const next=Math.round(Math.min(1,Math.max(0,(x-PAD)/span))*(n-1))+1;
+     if(next!==v)cb(next);
+    };
+    const pan=React.useRef(PanResponder.create({
+     onStartShouldSetPanResponder:()=>true,
+     onMoveShouldSetPanResponder:()=>true,
+     onPanResponderTerminationRequest:()=>false, // don't let the ScrollView steal the drag
+     onPanResponderGrant:e=>pick(e.nativeEvent.locationX),
+     onPanResponderMove:e=>pick(e.nativeEvent.locationX),
+    })).current;
+    const xFor=(i:number)=>PAD+((i-1)/(n-1))*Math.max(0,width-2*PAD);
+    return <View onLayout={e=>setWidth(e.nativeEvent.layout.width)} accessible accessibilityRole="adjustable" accessibilityLabel={label}
+      accessibilityValue={{min:1,max:n,now:value,text:labels[value-1]}}
+      accessibilityActions={[{name:'increment'},{name:'decrement'}]}
+      onAccessibilityAction={e=>{const next=value+(e.nativeEvent.actionName==='increment'?1:-1);if(next>=1&&next<=n)onChange(next);}}
+      style={{gap:8}}>
+     {/* children are pointerEvents="none" so locationX is relative to this track view */}
+     <View {...pan.panHandlers} style={{height:40,justifyContent:'center'}}>
+      <View pointerEvents="none" style={{height:32,borderRadius:16,backgroundColor:C.sand}}/>
+      <View pointerEvents="none" style={{position:'absolute',top:6,left:xFor(value)-THUMB/2,width:THUMB,height:THUMB,borderRadius:THUMB/2,backgroundColor:'#fff',borderWidth:1,borderColor:C.line,shadowColor:'#000',shadowOffset:{width:0,height:1},shadowOpacity:.15,shadowRadius:2,elevation:2}}/>
+     </View>
+     <View pointerEvents="none" style={{height:18}}>
+      {labels.map((l,i)=><T key={l} size={13} line={18} weight={i+1===value?'bold':'regular'} color={i+1===value?C.plum:C.mute} style={{position:'absolute',width:44,left:xFor(i+1)-22,textAlign:'center'}}>{l}</T>)}
+     </View>
+    </View>;
+   }
