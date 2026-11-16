@@ -2,6 +2,7 @@
 node_modules/
 .expo/
 expo-env.d.ts
+.env
 
 # Build output and generated native projects (managed through app.json/plugins)
 dist/

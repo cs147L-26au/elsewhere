@@ -32,7 +32,7 @@ export const FREQUENCIES = Object.keys(FREQ) as Frequency[];
 export const TAB_OF: Partial<Record<Screen, Tab>> = {noMatch:'discover',home:'home',discover:'discover',explore:'discover',confirmed:'discover',budget:'budget',editBudget:'budget',budgetDone:'budget',friends:'circles',circles:'circles',editCircle:'circles',circlesDone:'circles',hangout:'discover',hangCircles:'discover',match:'discover',meetup:'discover',profile:'profile',editInterests:'profile'};
 export interface Circle {id:CircleId;name:string;members:PersonId[];bg:string}
 export interface Visit {p:PlaceId;d:string;w?:PersonId}
-export interface Plan {p:PlaceId;when:string;cal:boolean;w?:PersonId}
+export interface Plan {p:PlaceId;when:string;cal:boolean;startAt:string;endAt:string;placeName:string;description:string;w?:PersonId}
 export interface State {
  screen:Screen;hist:Screen[]; email:string;pw:string;showPw:boolean;loginErr:string;
  interests:string[];intErr:boolean;onboardFriends:PersonId[];friendQ:string;addMode:boolean;
@@ -42,7 +42,7 @@ export interface State {
  budget:{freq:Frequency;amt:Record<Frequency,number>;spent:Record<Frequency,Record<Category,number>>};
  draft:number|null;customOpen:boolean;customText:string;budErr:boolean;lastSave:number|null;
  editCircle:CircleId;circleDraft:PersonId[];circleQ:string;
- lastVisit:string|null;visits:Visit[];plans:Plan[];calSync:boolean;notif:boolean;intDraft:string[];mapView:'map'|'list';
+ lastVisit:string|null;visits:Visit[];plans:Plan[];notif:boolean;intDraft:string[];mapView:'map'|'list';
  toast:string;toastSerial:number;
 }
 export function fresh():State {return {
@@ -56,7 +56,7 @@ export function fresh():State {return {
  draft:null,customOpen:false,customText:'',budErr:false,lastSave:null,
  editCircle:'close',circleDraft:[],circleQ:'',lastVisit:null,
  visits:[{p:'matcha',d:'Oct 3'},{p:'bookstore',d:'Oct 8'},{p:'matcha',d:'Oct 12',w:'jess'},{p:'gallery',d:'Oct 17'},{p:'bookstore',d:'Oct 21',w:'lynn'},{p:'matcha',d:'Oct 24'}],
- plans:[],calSync:true,notif:true,intDraft:[],mapView:'map',toast:'',toastSerial:0,
+ plans:[],notif:true,intDraft:[],mapView:'map',toast:'',toastSerial:0,
 };}
 export const money=(n:number)=>'$'+(Math.round(n*100)/100).toString();
 export const circle=(s:State,id:CircleId)=>s.circles.find(c=>c.id===id)!;
@@ -70,13 +70,24 @@ export function budgetCalc(s:State){const b=s.budget,f=b.freq,sp=b.spent[f],spen
 export function visiblePlaces(s:State){const q=s.mapQ.trim().toLowerCase(),f=s.filter,r=ranked(s);return PLACE_IDS.filter(k=>{const p=PLACES[k];return(!q||p.name.toLowerCase().includes(q))&&(!f.price.length||f.price.includes(p.price))&&p.mins<=f.walk}).sort((a,b)=>r.indexOf(a)-r.indexOf(b));}
 export function activeTab(s:State):Tab|undefined {if(s.screen==='explore'){const prev=s.hist[s.hist.length-1];if(prev&&TAB_OF[prev])return TAB_OF[prev];}return TAB_OF[s.screen];}
 export type InputField='email'|'pw'|'friendQ'|'mapQ'|'circleQ'|'resetEmail'|'customText';
-export type SimpleAction = 'back'|'home'|'togglePw'|'login'|'signup'|'forgot'|'sendReset'|'toFriends'|'toMap'|'editInterests'|'saveInterests'|'friendsAdd'|'filters'|'closeSheet'|'clearFilters'|'plan'|'hangContinue'|'findMatch'|'finishMatch'|'goSolo'|'otherCircle'|'notifyMe'|'confirmMeetup'|'calendar'|'budget'|'editBudget'|'custom'|'saveBudget'|'circles'|'friendsTab'|'saveCircle'|'logout'|'clearToast';
-export type Action = {type:SimpleAction}|{type:'input';field:InputField;value:string}|{type:'go';screen:Screen}|{type:'tab';screen:Tab}|{type:'place';id:PlaceId}|{type:'interest'|'draftInterest';value:string}|{type:'onboardFriend'|'circleMember';id:PersonId}|{type:'finishOnboard';skip?:boolean}|{type:'mode';value:'solo'|'friends'}|{type:'hangCircle'|'editCircle';id:CircleId}|{type:'frequency';value:Frequency}|{type:'preset'|'step'|'walk'|'addCalendar';value:number}|{type:'price';value:Price}|{type:'mapView';value:'map'|'list'}|{type:'toggle';field:'calSync'|'notif'}|{type:'toast';message:string};
+export type SimpleAction = 'back'|'home'|'togglePw'|'login'|'signup'|'forgot'|'sendReset'|'toFriends'|'toMap'|'editInterests'|'saveInterests'|'friendsAdd'|'filters'|'closeSheet'|'clearFilters'|'plan'|'hangContinue'|'findMatch'|'finishMatch'|'goSolo'|'otherCircle'|'notifyMe'|'confirmMeetup'|'budget'|'editBudget'|'custom'|'saveBudget'|'circles'|'friendsTab'|'saveCircle'|'logout'|'clearToast';
+export type Action = {type:SimpleAction}|{type:'input';field:InputField;value:string}|{type:'go';screen:Screen}|{type:'tab';screen:Tab}|{type:'place';id:PlaceId}|{type:'interest'|'draftInterest';value:string}|{type:'onboardFriend'|'circleMember';id:PersonId}|{type:'finishOnboard';skip?:boolean}|{type:'mode';value:'solo'|'friends'}|{type:'hangCircle'|'editCircle';id:CircleId}|{type:'frequency';value:Frequency}|{type:'preset'|'step'|'walk';value:number}|{type:'calendarAdded';value:number}|{type:'price';value:Price}|{type:'mapView';value:'map'|'list'}|{type:'toggle';field:'notif'}|{type:'toast';message:string};
 const flip=<T,>(a:T[],v:T):T[]=>a.includes(v)?a.filter(x=>x!==v):[...a,v];
 function enter(s:State,screen:Screen,replace=false){if(!replace&&s.screen!==screen)s.hist.push(s.screen);s.screen=screen;s.sheet=null;s.toast='';if(screen!=='match')s.matching=false;}
 function root(s:State,screen:Screen){s.hist=[];enter(s,screen,true);}
 function notify(s:State,text:string){s.toast=text;s.toastSerial++;}
-function confirm(s:State,friend?:PersonId){const p=PLACES[s.place],amt=COST[p.price];FREQUENCIES.forEach(f=>s.budget.spent[f][p.cat]+=amt);s.visits.push({p:s.place,d:'Today',...(friend?{w:friend}:{})});s.plans.unshift({p:s.place,when:friend?'Today · 3:30pm':'Today · 3:00–4:00pm',cal:false,...(friend?{w:friend}:{})});s.lastVisit=p.name+(friend?' with '+PEOPLE[friend].name+' · 3:30pm':' · Today 3:00pm');enter(s,friend?'meetup':'confirmed');}
+function formatTime(date:Date){const hour=date.getHours()%12||12,minute=String(date.getMinutes()).padStart(2,'0');return `${hour}:${minute}${date.getHours()<12?'am':'pm'}`;}
+function makePlan(placeId:PlaceId,friend?:PersonId):Plan{
+ const place=PLACES[placeId],start=new Date();
+ start.setHours(15,friend?30:0,0,0);
+ if(start<=new Date())start.setDate(start.getDate()+1);
+ const end=new Date(start);end.setHours(end.getHours()+1);
+ const today=new Date();
+ const day=start.toDateString()===today.toDateString()?'Today':start.toDateString()===new Date(today.getFullYear(),today.getMonth(),today.getDate()+1).toDateString()?'Tomorrow':start.toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'});
+ return {p:placeId,when:`${day} · ${formatTime(start)}–${formatTime(end)}`,cal:false,startAt:start.toISOString(),endAt:end.toISOString(),placeName:place.name,description:place.tag,...(friend?{w:friend}:{})};
+}
+function confirm(s:State,friend?:PersonId){const p=PLACES[s.place],amt=COST[p.price];FREQUENCIES.forEach(f=>s.budget.spent[f][p.cat]+=amt);s.visits.push({p:s.place,d:'Today',...(friend?{w:friend}:{})});const plan=makePlan(s.place,friend);s.plans.unshift(plan);s.lastVisit=p.name+(friend?' with '+PEOPLE[friend].name+' · '+formatTime(new Date(plan.startAt)):' · '+dayLabel(plan.startAt)+' '+formatTime(new Date(plan.startAt)));enter(s,friend?'meetup':'confirmed');}
+function dayLabel(value:string){const date=new Date(value),today=new Date();return date.toDateString()===today.toDateString()?'Today':date.toDateString()===new Date(today.getFullYear(),today.getMonth(),today.getDate()+1).toDateString()?'Tomorrow':date.toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'});}
 export function reduce(state:State,a:Action):State {
  const s:State=JSON.parse(JSON.stringify(state));
  switch(a.type){
@@ -115,8 +126,7 @@ export function reduce(state:State,a:Action):State {
  case 'otherCircle':enter(s,'hangCircles',true);break;
  case 'notifyMe':notify(s,'Demo preference saved · no real notifications are sent.');break;
  case 'confirmMeetup':if(s.screen==='match'&&!s.matching&&s.matchWith)confirm(s,s.matchWith);break;
- case 'calendar':{const p=s.plans.find(x=>x.p===s.place);if(p)p.cal=true;notify(s,'Added to your prototype calendar.');break;}
- case 'addCalendar':if(s.plans[a.value])s.plans[a.value].cal=true;notify(s,'Added to your prototype calendar.');break;
+ case 'calendarAdded':if(s.plans[a.value]){s.plans[a.value].cal=true;notify(s,'Added to Google Calendar.');}break;
  case 'budget':root(s,'budget');break;
  case 'editBudget':s.draft=null;s.customOpen=false;s.customText='';s.budErr=false;enter(s,'editBudget');break;
  case 'frequency':s.budget.freq=a.value;if(s.screen==='editBudget'){s.draft=null;s.customOpen=false;s.customText='';s.budErr=false;}break;
@@ -130,7 +140,7 @@ export function reduce(state:State,a:Action):State {
  case 'circleMember':s.circleDraft=flip(s.circleDraft,a.id);break;
  case 'saveCircle':{const c=circle(s,s.editCircle),d=s.circleDraft;for(const other of s.circles)if(other!==c)other.members=other.members.filter(k=>!d.includes(k));c.members=[...d];s.circleDraft=[];s.circleQ='';enter(s,'circlesDone',true);break;}
  case 'mapView':s.mapView=a.value;break;
- case 'toggle':s[a.field]=!s[a.field];notify(s,a.field==='calSync'?'Prototype calendar preference updated.':'Prototype nudge preference updated.');break;
+ case 'toggle':s.notif=!s.notif;notify(s,'Prototype nudge preference updated.');break;
  case 'logout':return fresh();
  case 'toast':notify(s,a.message);break;
  case 'clearToast':s.toast='';break;

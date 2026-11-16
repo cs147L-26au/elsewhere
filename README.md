@@ -128,6 +128,29 @@ npx expo-doctor@latest
 
 Keep passwords, signing files, and server-side keys out of the repository.
 
+## Google Calendar
+
+The profile's Google Calendar section uses OAuth to request free/busy access and
+create events. To configure it:
+
+1. Enable the Google Calendar API in your Google Cloud project and configure
+   OAuth consent/testing users.
+2. After the teaching team replaces the placeholder app identifiers in
+   `app.json`, create matching iOS and Android OAuth client IDs. Create a Web
+   client ID only if using the web platform. Keep the app's registered URL
+   scheme and AuthSession redirect configuration consistent with those clients.
+3. Copy `.env.example` to `.env` and set the platform client IDs. These client
+   IDs are public identifiers, not secrets. Never put a client secret or
+   refresh token in an `EXPO_PUBLIC_` variable or the app bundle.
+4. Restart Expo after changing `.env`. Test sign-in using an app build whose
+   identifiers and redirect configuration match the OAuth clients.
+
+The app requests the `calendar.freebusy` and `calendar.events` scopes. It checks
+free time from 9 AM to 9 PM in the device's local time zone and adds each plan
+using the plan's actual start/end times. Access tokens live only in app memory;
+users must reconnect after they expire or restart the app. Long-term access
+requires a backend to securely manage authorization and refresh tokens.
+
 ## Reference
 
 - [Expo CLI launch targets](https://docs.expo.dev/more/expo-cli/)
@@ -140,3 +163,6 @@ Keep passwords, signing files, and server-side keys out of the repository.
 - [Internal distribution](https://docs.expo.dev/build/internal-distribution/)
 - [Splash screen and app icon](https://docs.expo.dev/develop/user-interface/splash-screen-and-app-icon/)
 - [Environment variables](https://docs.expo.dev/guides/environment-variables/)
+- [Expo AuthSession](https://docs.expo.dev/versions/latest/sdk/auth-session/)
+- [Google Calendar free/busy API](https://developers.google.com/workspace/calendar/api/v3/reference/freebusy/query)
+- [Google Calendar events insert API](https://developers.google.com/workspace/calendar/api/v3/reference/events/insert)
