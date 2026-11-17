@@ -2,6 +2,15 @@
  * These are seeded fixtures, NOT live friend availability, authentication or venues.
  * Keeping the model separate makes the original three tasks independently testable.
  */
+import {
+    DEFAULT_BUDGET_PREFS,
+    demoPriceToTier,
+    priceFitsBudget,
+    type BudgetInterest,
+    type BudgetPreferences,
+    type BudgetTier,
+    type PlacePriceTier,
+  } from './pricing';
 export type PlaceId = 'matcha' | 'gallery' | 'bookstore' | 'cattown' | 'golf';
 export type PersonId = 'tom' | 'jake' | 'sarah' | 'lynn' | 'maya' | 'jess' | 'alex' | 'sophie';
 export type Frequency = 'daily' | 'weekly' | 'monthly';
@@ -35,19 +44,21 @@ export interface Visit {p:PlaceId;d:string;w?:PersonId}
 export interface Plan {p:PlaceId;when:string;cal:boolean;startAt:string;endAt:string;placeName:string;description:string;w?:PersonId}
 export interface State {
  screen:Screen;hist:Screen[]; email:string;pw:string;showPw:boolean;loginErr:string;
- interests:string[];intErr:boolean;onboardFriends:PersonId[];friendQ:string;addMode:boolean;
+ interests:string[];intErr:boolean;onboardFriends:PersonId[];friendQ:string;addMode:boolean;contactsSynced:boolean;contactPromptOpen:boolean;
  friends:PersonId[];circles:Circle[];place:PlaceId;mapQ:string;filter:{price:Price[];walk:number};
  sheet:null|'filters'|'forgot';resetEmail:string;resetError:boolean;
  mode:'friends'|'solo';hangCircle:CircleId;matchWith:PersonId|null;matching:boolean;
  budget:{freq:Frequency;amt:Record<Frequency,number>;spent:Record<Frequency,Record<Category,number>>};
+ budgetPrefs: BudgetPreferences;
  draft:number|null;customOpen:boolean;customText:string;budErr:boolean;lastSave:number|null;
  editCircle:CircleId;circleDraft:PersonId[];circleQ:string;
  lastVisit:string|null;visits:Visit[];plans:Plan[];notif:boolean;intDraft:string[];mapView:'map'|'list';
  toast:string;toastSerial:number;
 }
 export function fresh():State {return {
+budgetPrefs: { ...DEFAULT_BUDGET_PREFS }, // budget slider prefs
  screen:'login',hist:[],email:'',pw:'',showPw:false,loginErr:'',
- interests:[],intErr:false,onboardFriends:[],friendQ:'',addMode:false,
+ interests:[],intErr:false,onboardFriends:[],friendQ:'',addMode:false,contactsSynced:false,contactPromptOpen:false,
  friends:['tom','jake','sarah','lynn'],
  circles:[{id:'close',name:'Close Friends',members:['jake','lynn'],bg:'#ede0e8'},{id:'friends',name:'Friends',members:['tom','sarah'],bg:'#f2ecdf'},{id:'acq',name:'Acquaintances',members:[],bg:'#e7eddf'}],
  place:'golf',mapQ:'',filter:{price:[],walk:15},sheet:null,resetEmail:'',resetError:false,
@@ -64,14 +75,17 @@ export const circleOf=(s:State,k:PersonId)=>s.circles.find(c=>c.members.includes
 export const displayName=(s:State)=>{const n=s.email.split('@')[0].split(/[._\d+-]/)[0];return n?n[0].toUpperCase()+n.slice(1):'You'};
 export function visitStats(s:State){const c:Partial<Record<PlaceId,number>>={};s.visits.forEach(v=>c[v.p]=(c[v.p]||0)+1);const ids=Object.keys(c) as PlaceId[];const top=[...ids].sort((a,b)=>(c[b]||0)-(c[a]||0))[0]||'matcha';return {c,places:ids.length,top,mins:s.visits.reduce((a,v)=>a+parseInt(PLACES[v.p].dur.replace(/\D/g,'')),0),withF:s.visits.filter(v=>v.w).length};}
 export const why=(s:State,k:PlaceId)=>TAGS[k].filter(t=>s.interests.includes(t));
-export function ranked(s:State){const vc=visitStats(s).c,sur=s.interests.includes('Surprise me');const pool=PLACE_IDS.map(k=>({k,s:why(s,k).length*2+(sur&&!vc[k]?1:0)})).sort((a,b)=>b.s-a.s||PLACES[a.k].mins-PLACES[b.k].mins);const out:PlaceId[]=[],seen=new Set<string>();while(pool.length){let i=pool.findIndex(x=>x.s>0&&why(s,x.k).some(t=>!seen.has(t)));if(i<0)i=0;const [x]=pool.splice(i,1);why(s,x.k).forEach(t=>seen.add(t));out.push(x.k)}return out;}
+export function budgetCategoryForPlace(k:PlaceId):BudgetInterest {const p=PLACES[k],tags=TAGS[k];if(p.cat==='food')return 'food';if(tags.includes('Outdoors'))return 'outdoors';if(tags.includes('Art'))return 'arts';if(tags.includes('Wellness'))return 'wellness';return 'activities';}
+export function placePriceTier(k:PlaceId):PlacePriceTier {return demoPriceToTier(PLACES[k].price);}
+export function placeBudgetMatch(s:State,k:PlaceId):boolean|null {return priceFitsBudget(placePriceTier(k),s.budgetPrefs[budgetCategoryForPlace(k)]);}
+export function ranked(s:State){const vc=visitStats(s).c,sur=s.interests.includes('Surprise me');const pool=PLACE_IDS.map(k=>({k,s:why(s,k).length*2+(sur&&!vc[k]?1:0)})).sort((a,b)=>b.s-a.s||PLACES[a.k].mins-PLACES[b.k].mins);const out:PlaceId[]=[],seen=new Set<string>();while(pool.length){let i=pool.findIndex(x=>x.s>0&&why(s,x.k).some(t=>!seen.has(t)));if(i<0)i=0;const [x]=pool.splice(i,1);why(s,x.k).forEach(t=>seen.add(t));out.push(x.k)}return out.map((k,index)=>({k,index,match:placeBudgetMatch(s,k)})).sort((a,b)=>{const priority=(match:boolean|null)=>match===true?0:match===null?1:2;return priority(a.match)-priority(b.match)||a.index-b.index;}).map(item=>item.k);}
 export function reason(s:State,k:PlaceId){const w=why(s,k);return w.length?'Because you like '+w.join(' and '):s.interests.includes('Surprise me')&&!visitStats(s).c[k]?'Something new for you':'Popular nearby';}
 export function budgetCalc(s:State){const b=s.budget,f=b.freq,sp=b.spent[f],spent=sp.food+sp.act+sp.other;return {f,amt:b.amt[f],sp,spent,rem:b.amt[f]-spent};}
-export function visiblePlaces(s:State){const q=s.mapQ.trim().toLowerCase(),f=s.filter,r=ranked(s);return PLACE_IDS.filter(k=>{const p=PLACES[k];return(!q||p.name.toLowerCase().includes(q))&&(!f.price.length||f.price.includes(p.price))&&p.mins<=f.walk}).sort((a,b)=>r.indexOf(a)-r.indexOf(b));}
+export function visiblePlaces(s:State){const q=s.mapQ.trim().toLowerCase(),f=s.filter,r=ranked(s);return PLACE_IDS.filter(k=>{const p=PLACES[k];return(!q||p.name.toLowerCase().includes(q))&&(!f.price.length||f.price.includes(p.price))&&p.mins<=f.walk&&placeBudgetMatch(s,k)!==false}).sort((a,b)=>r.indexOf(a)-r.indexOf(b));}
 export function activeTab(s:State):Tab|undefined {if(s.screen==='explore'){const prev=s.hist[s.hist.length-1];if(prev&&TAB_OF[prev])return TAB_OF[prev];}return TAB_OF[s.screen];}
 export type InputField='email'|'pw'|'friendQ'|'mapQ'|'circleQ'|'resetEmail'|'customText';
-export type SimpleAction = 'back'|'home'|'togglePw'|'login'|'signup'|'forgot'|'sendReset'|'toFriends'|'toMap'|'editInterests'|'saveInterests'|'friendsAdd'|'filters'|'closeSheet'|'clearFilters'|'plan'|'hangContinue'|'findMatch'|'finishMatch'|'goSolo'|'otherCircle'|'notifyMe'|'confirmMeetup'|'budget'|'editBudget'|'custom'|'saveBudget'|'circles'|'friendsTab'|'saveCircle'|'logout'|'clearToast';
-export type Action = {type:SimpleAction}|{type:'input';field:InputField;value:string}|{type:'go';screen:Screen}|{type:'tab';screen:Tab}|{type:'place';id:PlaceId}|{type:'interest'|'draftInterest';value:string}|{type:'onboardFriend'|'circleMember';id:PersonId}|{type:'finishOnboard';skip?:boolean}|{type:'mode';value:'solo'|'friends'}|{type:'hangCircle'|'editCircle';id:CircleId}|{type:'frequency';value:Frequency}|{type:'preset'|'step'|'walk';value:number}|{type:'calendarAdded';value:number}|{type:'price';value:Price}|{type:'mapView';value:'map'|'list'}|{type:'toggle';field:'notif'}|{type:'toast';message:string};
+export type SimpleAction = 'back'|'home'|'togglePw'|'login'|'signup'|'forgot'|'sendReset'|'toFriends'|'toMap'|'editInterests'|'saveInterests'|'friendsAdd'|'filters'|'closeSheet'|'clearFilters'|'plan'|'hangContinue'|'findMatch'|'finishMatch'|'goSolo'|'otherCircle'|'notifyMe'|'confirmMeetup'|'budget'|'editBudget'|'custom'|'saveBudget'|'circles'|'friendsTab'|'saveCircle'|'logout'|'clearToast'|'requestContactSync'|'allowContactSync'|'cancelContactSync';
+export type Action = {type:SimpleAction}|{type:'budgetTier';category:BudgetInterest;value:BudgetTier}|{type:'input';field:InputField;value:string}|{type:'go';screen:Screen}|{type:'tab';screen:Tab}|{type:'place';id:PlaceId}|{type:'interest'|'draftInterest';value:string}|{type:'onboardFriend'|'circleMember';id:PersonId}|{type:'finishOnboard';skip?:boolean}|{type:'mode';value:'solo'|'friends'}|{type:'hangCircle'|'editCircle';id:CircleId}|{type:'frequency';value:Frequency}|{type:'preset'|'step'|'walk';value:number}|{type:'calendarAdded';value:number}|{type:'price';value:Price}|{type:'mapView';value:'map'|'list'}|{type:'toggle';field:'notif'}|{type:'toast';message:string};
 const flip=<T,>(a:T[],v:T):T[]=>a.includes(v)?a.filter(x=>x!==v):[...a,v];
 function enter(s:State,screen:Screen,replace=false){if(!replace&&s.screen!==screen)s.hist.push(s.screen);s.screen=screen;s.sheet=null;s.toast='';if(screen!=='match')s.matching=false;}
 function root(s:State,screen:Screen){s.hist=[];enter(s,screen,true);}
@@ -105,6 +119,9 @@ export function reduce(state:State,a:Action):State {
  case 'draftInterest':s.intDraft=flip(s.intDraft,a.value);s.intErr=false;break;
  case 'toFriends':if(!s.interests.length){s.intErr=true;break;}s.intErr=false;s.addMode=false;enter(s,'onFriends');break;
  case 'onboardFriend':s.onboardFriends=flip(s.onboardFriends,a.id);break;
+ case 'requestContactSync':s.contactPromptOpen = true;break;
+ case 'allowContactSync':s.contactPromptOpen = false;s.contactsSynced = true;notify(s, 'Demo contacts connected · 4 suggested friends found.');break;
+ case 'cancelContactSync':s.contactPromptOpen = false;break;
  case 'finishOnboard':{const wasAdd=s.addMode;if(!a.skip)s.friends=[...new Set([...s.friends,...s.onboardFriends])];s.addMode=false;root(s,wasAdd?'friends':'home');if(!a.skip&&s.onboardFriends.length)notify(s,`${s.onboardFriends.length} friend${s.onboardFriends.length>1?'s':''} added`);break;}
  case 'toMap':enter(s,'discover');break;
  case 'place':s.place=a.id;enter(s,'explore');break;
@@ -127,6 +144,7 @@ export function reduce(state:State,a:Action):State {
  case 'notifyMe':notify(s,'Demo preference saved · no real notifications are sent.');break;
  case 'confirmMeetup':if(s.screen==='match'&&!s.matching&&s.matchWith)confirm(s,s.matchWith);break;
  case 'calendarAdded':if(s.plans[a.value]){s.plans[a.value].cal=true;notify(s,'Added to Google Calendar.');}break;
+  case 'budgetTier':s.budgetPrefs[a.category]=a.value;break;
  case 'budget':root(s,'budget');break;
  case 'editBudget':s.draft=null;s.customOpen=false;s.customText='';s.budErr=false;enter(s,'editBudget');break;
  case 'frequency':s.budget.freq=a.value;if(s.screen==='editBudget'){s.draft=null;s.customOpen=false;s.customText='';s.budErr=false;}break;
