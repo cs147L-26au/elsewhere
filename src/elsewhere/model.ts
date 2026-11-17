@@ -44,7 +44,7 @@ export interface Visit {p:PlaceId;d:string;w?:PersonId}
 export interface Plan {p:PlaceId;when:string;cal:boolean;startAt:string;endAt:string;placeName:string;description:string;w?:PersonId}
 export interface State {
  screen:Screen;hist:Screen[]; email:string;pw:string;showPw:boolean;loginErr:string;
- interests:string[];intErr:boolean;onboardFriends:PersonId[];friendQ:string;addMode:boolean;
+ interests:string[];intErr:boolean;onboardFriends:PersonId[];friendQ:string;addMode:boolean;contactsSynced:boolean;contactPromptOpen:boolean;
  friends:PersonId[];circles:Circle[];place:PlaceId;mapQ:string;filter:{price:Price[];walk:number};
  sheet:null|'filters'|'forgot';resetEmail:string;resetError:boolean;
  mode:'friends'|'solo';hangCircle:CircleId;matchWith:PersonId|null;matching:boolean;
@@ -58,7 +58,7 @@ export interface State {
 export function fresh():State {return {
 budgetPrefs: { ...DEFAULT_BUDGET_PREFS }, // budget slider prefs
  screen:'login',hist:[],email:'',pw:'',showPw:false,loginErr:'',
- interests:[],intErr:false,onboardFriends:[],friendQ:'',addMode:false,
+ interests:[],intErr:false,onboardFriends:[],friendQ:'',addMode:false,contactsSynced:false,contactPromptOpen:false,
  friends:['tom','jake','sarah','lynn'],
  circles:[{id:'close',name:'Close Friends',members:['jake','lynn'],bg:'#ede0e8'},{id:'friends',name:'Friends',members:['tom','sarah'],bg:'#f2ecdf'},{id:'acq',name:'Acquaintances',members:[],bg:'#e7eddf'}],
  place:'golf',mapQ:'',filter:{price:[],walk:15},sheet:null,resetEmail:'',resetError:false,
@@ -84,7 +84,7 @@ export function budgetCalc(s:State){const b=s.budget,f=b.freq,sp=b.spent[f],spen
 export function visiblePlaces(s:State){const q=s.mapQ.trim().toLowerCase(),f=s.filter,r=ranked(s);return PLACE_IDS.filter(k=>{const p=PLACES[k];return(!q||p.name.toLowerCase().includes(q))&&(!f.price.length||f.price.includes(p.price))&&p.mins<=f.walk&&placeBudgetMatch(s,k)!==false}).sort((a,b)=>r.indexOf(a)-r.indexOf(b));}
 export function activeTab(s:State):Tab|undefined {if(s.screen==='explore'){const prev=s.hist[s.hist.length-1];if(prev&&TAB_OF[prev])return TAB_OF[prev];}return TAB_OF[s.screen];}
 export type InputField='email'|'pw'|'friendQ'|'mapQ'|'circleQ'|'resetEmail'|'customText';
-export type SimpleAction = 'back'|'home'|'togglePw'|'login'|'signup'|'forgot'|'sendReset'|'toFriends'|'toMap'|'editInterests'|'saveInterests'|'friendsAdd'|'filters'|'closeSheet'|'clearFilters'|'plan'|'hangContinue'|'findMatch'|'finishMatch'|'goSolo'|'otherCircle'|'notifyMe'|'confirmMeetup'|'budget'|'editBudget'|'custom'|'saveBudget'|'circles'|'friendsTab'|'saveCircle'|'logout'|'clearToast';
+export type SimpleAction = 'back'|'home'|'togglePw'|'login'|'signup'|'forgot'|'sendReset'|'toFriends'|'toMap'|'editInterests'|'saveInterests'|'friendsAdd'|'filters'|'closeSheet'|'clearFilters'|'plan'|'hangContinue'|'findMatch'|'finishMatch'|'goSolo'|'otherCircle'|'notifyMe'|'confirmMeetup'|'budget'|'editBudget'|'custom'|'saveBudget'|'circles'|'friendsTab'|'saveCircle'|'logout'|'clearToast'|'requestContactSync'|'allowContactSync'|'cancelContactSync';
 export type Action = {type:SimpleAction}|{type:'budgetTier';category:BudgetInterest;value:BudgetTier}|{type:'input';field:InputField;value:string}|{type:'go';screen:Screen}|{type:'tab';screen:Tab}|{type:'place';id:PlaceId}|{type:'interest'|'draftInterest';value:string}|{type:'onboardFriend'|'circleMember';id:PersonId}|{type:'finishOnboard';skip?:boolean}|{type:'mode';value:'solo'|'friends'}|{type:'hangCircle'|'editCircle';id:CircleId}|{type:'frequency';value:Frequency}|{type:'preset'|'step'|'walk';value:number}|{type:'calendarAdded';value:number}|{type:'price';value:Price}|{type:'mapView';value:'map'|'list'}|{type:'toggle';field:'notif'}|{type:'toast';message:string};
 const flip=<T,>(a:T[],v:T):T[]=>a.includes(v)?a.filter(x=>x!==v):[...a,v];
 function enter(s:State,screen:Screen,replace=false){if(!replace&&s.screen!==screen)s.hist.push(s.screen);s.screen=screen;s.sheet=null;s.toast='';if(screen!=='match')s.matching=false;}
@@ -119,6 +119,9 @@ export function reduce(state:State,a:Action):State {
  case 'draftInterest':s.intDraft=flip(s.intDraft,a.value);s.intErr=false;break;
  case 'toFriends':if(!s.interests.length){s.intErr=true;break;}s.intErr=false;s.addMode=false;enter(s,'onFriends');break;
  case 'onboardFriend':s.onboardFriends=flip(s.onboardFriends,a.id);break;
+ case 'requestContactSync':s.contactPromptOpen = true;break;
+ case 'allowContactSync':s.contactPromptOpen = false;s.contactsSynced = true;notify(s, 'Demo contacts connected · 4 suggested friends found.');break;
+ case 'cancelContactSync':s.contactPromptOpen = false;break;
  case 'finishOnboard':{const wasAdd=s.addMode;if(!a.skip)s.friends=[...new Set([...s.friends,...s.onboardFriends])];s.addMode=false;root(s,wasAdd?'friends':'home');if(!a.skip&&s.onboardFriends.length)notify(s,`${s.onboardFriends.length} friend${s.onboardFriends.length>1?'s':''} added`);break;}
  case 'toMap':enter(s,'discover');break;
  case 'place':s.place=a.id;enter(s,'explore');break;
