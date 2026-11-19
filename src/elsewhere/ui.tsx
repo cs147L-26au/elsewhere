@@ -50,41 +50,68 @@ export function Field({icon,right,style,search=false,iconSize,...input}:Omit<Tex
 export function Segments<TValue extends string|number>({items,value,onChange,height=36,variant='sage',style}: {items:{value:TValue;label:string}[];value:TValue|TValue[];onChange:(v:TValue)=>void;height?:number;variant?:'sage'|'blush';style?:StyleProp<ViewStyle>}){
  return <Row gap={8} style={style}>{items.map(item=>{const on=Array.isArray(value)?value.includes(item.value):value===item.value;return <Tap key={String(item.value)} selected={on} onPress={()=>onChange(item.value)} style={{flex:1,height,borderRadius:variant==='blush'?16:18,borderWidth:1,borderColor:on&&variant==='sage'?C.sage:C.line,backgroundColor:on?(variant==='sage'?C.sage:C.blush):C.card,alignItems:'center',justifyContent:'center'}}><T size={variant==='blush'?14:13} line={variant==='blush'?18:17} weight="bold" color={on?(variant==='blush'?C.plum:C.ink):C.mute}>{item.label}</T></Tap>})}</Row>;
 }
-export function Ring({rem,total}: {rem:number;total:number}){const r=53.4,c=2*Math.PI*r,frac=total>0?Math.max(0,Math.min(1,rem/total)):0;return <View accessibilityLabel={`${rem} of ${total} dollars remaining`} style={{height:120,width:120,alignSelf:'center'}}><Svg height={120} width={120} viewBox="0 0 120 120"><Circle cx={60} cy={60} r={r} fill="none" stroke={C.sage2} strokeWidth={13.2}/><Circle cx={60} cy={60} r={r} fill="none" stroke={C.pink} strokeWidth={13.2} strokeDasharray={`${c*frac} ${c}`} transform="rotate(-90 60 60)"/></Svg><View style={{position:'absolute',top:0,left:0,right:0,bottom:0,alignItems:'center',justifyContent:'center'}}><T size={14} line={20} weight="bold" color={C.ink2} style={{textAlign:'center',fontVariant:['tabular-nums']}}>{rem<0?'$'+(-rem)+' over':'$'+rem+' of $'+total}</T><T size={12} line={16} color={C.mute}>{rem<0?'budget':'remaining'}</T></View></View>;}
+export function Ring({rem,total}: {rem:number;total:number}){
+ const r=53.4,c=2*Math.PI*r,spent=total-rem,frac=total>0?Math.max(0,Math.min(1,spent/total)):Number(spent>0);
+ const amount='$'+(Math.round(Math.abs(rem)*100)/100),label=rem<0?'over budget':'remaining';
+ return <View accessible accessibilityLabel={`${amount} ${label}`} style={{height:120,width:120,alignSelf:'center'}}>
+  <Svg height={120} width={120} viewBox="0 0 120 120">
+   <Circle cx={60} cy={60} r={r} fill="none" stroke={C.blush} strokeWidth={13.2}/>
+   <Circle cx={60} cy={60} r={r} fill="none" stroke={C.plum} strokeWidth={13.2} strokeDasharray={`${c*frac} ${c}`} transform="rotate(-90 60 60)"/>
+  </Svg>
+  <View style={{position:'absolute',top:0,left:0,right:0,bottom:0,alignItems:'center',justifyContent:'center'}}>
+   <T size={14} line={20} weight="bold">{amount}</T><T size={12} line={16} color={C.mute}>{label}</T>
+  </View>
+ </View>;
+}
 export function Toggle({on,onPress,label}: {on:boolean;onPress:()=>void;label:string}){return <Pressable accessibilityRole="switch" accessibilityState={{checked:on}} accessibilityLabel={label} hitSlop={8} onPress={onPress} style={{width:44,height:26,borderRadius:13,backgroundColor:on?C.pink:C.line,flexShrink:0}}><View style={{position:'absolute',top:3,left:on?21:3,width:20,height:20,borderRadius:10,backgroundColor:C.card,shadowColor:'#000',shadowOffset:{width:0,height:1},shadowOpacity:.2,shadowRadius:1,elevation:1}}/></Pressable>;}
 export function ErrorMessage({children}:UIChildren){return <T accessibilityRole="alert" size={13} line={18} weight="semibold" color={C.error}>{children}</T>;}
-export function TierSlider({value,onChange,labels,label}:{value:number;onChange:(v:number)=>void;labels:readonly string[];label:string}){
-    const THUMB=28,PAD=THUMB/2+2,n=labels.length;
-    const [width,setWidth]=React.useState(0);
-    // PanResponder is created once, so it reads fresh values through this ref
-    const live=React.useRef({width:0,value,onChange});
-    live.current={width,value,onChange};
-    const pick=(x:number)=>{
-     const {width:w,value:v,onChange:cb}=live.current,span=w-2*PAD;
-     if(span<=0)return;
-     const next=Math.round(Math.min(1,Math.max(0,(x-PAD)/span))*(n-1))+1;
-     if(next!==v)cb(next);
-    };
-    const pan=React.useRef(PanResponder.create({
-     onStartShouldSetPanResponder:()=>true,
-     onMoveShouldSetPanResponder:()=>true,
-     onPanResponderTerminationRequest:()=>false, // don't let the ScrollView steal the drag
-     onPanResponderGrant:e=>pick(e.nativeEvent.locationX),
-     onPanResponderMove:e=>pick(e.nativeEvent.locationX),
-    })).current;
-    const xFor=(i:number)=>PAD+((i-1)/(n-1))*Math.max(0,width-2*PAD);
-    return <View onLayout={e=>setWidth(e.nativeEvent.layout.width)} accessible accessibilityRole="adjustable" accessibilityLabel={label}
-      accessibilityValue={{min:1,max:n,now:value,text:labels[value-1]}}
-      accessibilityActions={[{name:'increment'},{name:'decrement'}]}
-      onAccessibilityAction={e=>{const next=value+(e.nativeEvent.actionName==='increment'?1:-1);if(next>=1&&next<=n)onChange(next);}}
-      style={{gap:8}}>
-     {/* children are pointerEvents="none" so locationX is relative to this track view */}
-     <View {...pan.panHandlers} style={{height:40,justifyContent:'center'}}>
-      <View pointerEvents="none" style={{height:32,borderRadius:16,backgroundColor:C.sand}}/>
-      <View pointerEvents="none" style={{position:'absolute',top:6,left:xFor(value)-THUMB/2,width:THUMB,height:THUMB,borderRadius:THUMB/2,backgroundColor:'#fff',borderWidth:1,borderColor:C.line,shadowColor:'#000',shadowOffset:{width:0,height:1},shadowOpacity:.15,shadowRadius:2,elevation:2}}/>
-     </View>
-     <View pointerEvents="none" style={{height:18}}>
-      {labels.map((l,i)=><T key={l} size={13} line={18} weight={i+1===value?'bold':'regular'} color={i+1===value?C.plum:C.mute} style={{position:'absolute',width:44,left:xFor(i+1)-22,textAlign:'center'}}>{l}</T>)}
-     </View>
-    </View>;
-   }
+type SliderProps={value:number;onChange:(value:number)=>void;label:string};
+export function TierSlider(props:SliderProps&{labels:readonly string[]}){
+ const {labels,...rest}=props;
+ return <RangeSlider {...rest} min={1} max={labels.length} valueText={labels[props.value-1]}
+  captions={labels.map((label,i)=>({value:i+1,label}))}/>;
+}
+export function DollarSlider(props:SliderProps&{max:number;anyAtMax?:boolean}){
+ const {max,anyAtMax,...rest}=props;
+ return <RangeSlider {...rest} min={0} max={max} valueText={anyAtMax&&props.value===max?'Any price':`$${props.value}`}
+  captions={[{value:0,label:'$0'},{value:max,label:anyAtMax?'Any':`$${max}`}]}/>;
+}
+function RangeSlider({value,onChange,label,min,max,valueText,captions}:SliderProps&{
+ min:number;max:number;valueText:string;captions:readonly {value:number;label:string}[];
+}){
+ const thumb=28,pad=thumb/2+2;
+ const [width,setWidth]=React.useState(0);
+ const live=React.useRef({width,value,min,max,onChange});
+ live.current={width,value,min,max,onChange};
+ const pick=(x:number)=>{
+  const {width:w,value:v,min:lower,max:upper,onChange:change}=live.current;
+  const span=w-2*pad;
+  if(span<=0)return;
+  const next=lower+Math.round(Math.min(1,Math.max(0,(x-pad)/span))*(upper-lower));
+  if(next!==v)change(next);
+ };
+ const pan=React.useRef(PanResponder.create({
+  onStartShouldSetPanResponder:()=>true,
+  onMoveShouldSetPanResponder:()=>true,
+  onPanResponderTerminationRequest:()=>false,
+  onPanResponderGrant:e=>pick(e.nativeEvent.locationX),
+  onPanResponderMove:e=>pick(e.nativeEvent.locationX),
+ })).current;
+ const xFor=(n:number)=>pad+((n-min)/(max-min))*Math.max(0,width-2*pad);
+ return <View onLayout={e=>setWidth(e.nativeEvent.layout.width)} accessible accessibilityRole="adjustable" accessibilityLabel={label}
+   accessibilityValue={{min,max,now:value,text:valueText}}
+   accessibilityActions={[{name:'increment'},{name:'decrement'}]}
+   onAccessibilityAction={e=>{
+    const next=value+(e.nativeEvent.actionName==='increment'?1:-1);
+    if(next>=min&&next<=max)onChange(next);
+   }} style={{gap:8}}>
+  <View {...pan.panHandlers} style={{height:44,justifyContent:'center'}}>
+   <View pointerEvents="none" style={{height:32,borderRadius:16,backgroundColor:C.sand}}/>
+   <View pointerEvents="none" style={{position:'absolute',top:8,left:xFor(value)-thumb/2,width:thumb,height:thumb,borderRadius:thumb/2,backgroundColor:'#fff',borderWidth:1,borderColor:C.line,shadowColor:'#000',shadowOffset:{width:0,height:1},shadowOpacity:.15,shadowRadius:2,elevation:2}}/>
+  </View>
+  <View pointerEvents="none" style={{height:18}}>
+   {captions.map(c=><T key={c.value} size={12} line={18} weight={c.value===value?'bold':'regular'} color={c.value===value?C.plum:C.mute}
+    style={{position:'absolute',width:52,left:Math.max(0,Math.min(width-52,xFor(c.value)-26)),textAlign:'center'}}>{c.label}</T>)}
+  </View>
+ </View>;
+}
