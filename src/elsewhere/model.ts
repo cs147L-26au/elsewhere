@@ -49,7 +49,7 @@ export interface State {
  friends:PersonId[];circles:Circle[];place:PlaceId;mapQ:string;filter:{price:Price[];walk:number;maxPrice?:number};
  availability:Availability;availabilityDraft:Availability;availabilityFrom:'profile'|'outing';availabilityError:string;visitSpend:string;
  sheet:null|'filters'|'forgot';resetEmail:string;resetError:boolean;
- mode:'friends'|'solo';hangCircle:CircleId;matchWith:PersonId|null;matching:boolean;
+ mode:'friends'|'solo';hangCircles:CircleId[];matchWith:PersonId|null;matching:boolean;
  budget:{freq:Frequency;amt:Record<Frequency,number>;spent:Record<Frequency,Record<Category,number>>};
  budgetPrefs: BudgetPreferences;
  draft:number|null;customOpen:boolean;customText:string;budErr:boolean;lastSave:number|null;
@@ -65,7 +65,7 @@ budgetPrefs: { ...DEFAULT_BUDGET_PREFS }, // budget slider prefs
  circles:[{id:'close',name:'Close Friends',members:['jake','lynn'],bg:'#ede0e8'},{id:'friends',name:'Friends',members:['tom','sarah'],bg:'#f2ecdf'},{id:'acq',name:'Acquaintances',members:[],bg:'#e7eddf'}],
  place:'golf',mapQ:'',filter:{price:[],walk:15},sheet:null,resetEmail:'',resetError:false,
  availability:defaultAvailability(),availabilityDraft:defaultAvailability(),availabilityFrom:'outing',availabilityError:'',visitSpend:'',
- mode:'friends',hangCircle:'close',matchWith:null,matching:false,
+ mode:'friends',hangCircles:['close'],matchWith:null,matching:false,
  budget:{freq:'weekly',amt:{daily:10,weekly:50,monthly:200},spent:{daily:{food:5,act:0,other:0},weekly:{food:15,act:5,other:5},monthly:{food:60,act:25,other:15}}},
  draft:null,customOpen:false,customText:'',budErr:false,lastSave:null,
  editCircle:'close',circleDraft:[],circleQ:'',lastVisit:null,
@@ -198,7 +198,7 @@ export function reduce(state:State,a:Action):State {
  case 'clearFilters':s.filter={price:[],walk:15};s.mapQ='';break;
  case 'price':s.filter.price=flip(s.filter.price,a.value);break;
  case 'walk':s.filter.walk=a.value;break;
- case 'plan':s.mode='friends';s.hangCircle='close';s.visitSpend='';enter(s,'hangout');break;
+ case 'plan':s.mode='friends';s.hangCircles=['close'];s.visitSpend='';enter(s,'hangout');break;
  case 'mode':s.mode=a.value;break;
  case 'hangContinue':if(s.screen==='hangout')beginAvailability(s,'outing');break;
  case 'editAvailability':beginAvailability(s,'profile');break;
@@ -216,9 +216,9 @@ export function reduce(state:State,a:Action):State {
   break;
  }
  case 'maxPrice':s.filter.maxPrice=a.value>=50?undefined:a.value;s.filter.price=[];break;
- case 'hangCircle':s.hangCircle=a.id;break;
- case 'findMatch':if(s.screen!=='hangCircles')break;s.matchWith=null;s.matching=true;enter(s,'match');break;
- case 'finishMatch':if(s.screen!=='match'||!s.matching)break;s.matching=false;s.matchWith=circle(s,s.hangCircle).members.find(k=>WANTS[k].includes(s.place))||null;if(!s.matchWith)enter(s,'noMatch',true);break;
+ case 'hangCircle':s.hangCircles=flip(s.hangCircles,a.id);break;
+ case 'findMatch':if(s.screen!=='hangCircles'||!s.hangCircles.length)break;s.matchWith=null;s.matching=true;enter(s,'match');break;
+ case 'finishMatch':if(s.screen!=='match'||!s.matching)break;s.matching=false;s.matchWith=s.hangCircles.flatMap(id=>circle(s,id).members).find(k=>WANTS[k].includes(s.place))||null;if(!s.matchWith)enter(s,'noMatch',true);break;
  case 'goSolo':if(s.screen==='noMatch'||s.screen==='hangout')confirm(s);break;
  case 'otherCircle':enter(s,'hangCircles',true);break;
  case 'notifyMe':notify(s,'Demo preference saved · no real notifications are sent.');break;
