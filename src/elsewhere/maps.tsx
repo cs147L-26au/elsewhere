@@ -1,162 +1,190 @@
-// Interactive views of the illustrated campus used in the prototype.
 import React from 'react';
-import {PanResponder, Pressable, View, type GestureResponderEvent} from 'react-native';
-import Svg, {Rect, Ellipse, Circle, Polyline, Text as SvgText, G} from 'react-native-svg';
-import {C,F} from './theme';
-import {T,Row} from './ui';
+import {Image, Linking, PanResponder, Pressable, View, type GestureResponderEvent} from 'react-native';
+import Svg, {Polyline} from 'react-native-svg';
+import {C} from './theme';
+import {Row,T} from './ui';
 import {PLACES,visitStats,type PlaceId,type State} from './model';
 
-const MAPR: [number,number,number,number,string,number][] = [[0,0,370,340,'#d4dcc9',0],[58,0,18,340,'#f0eae0',0],[0,130,370,16,'#f0eae0',0],[60,190,250,12,'#eae4da',0],[170,130,12,130,'#eae4da',0],[280,0,14,340,'#f0eae0',0],[76,145,94,10,'#eae4da',0],
-[0,0,54,48,'#c8bba8',4],[0,52,40,74,'#bfb09d',4],[80,14,60,36,'#c8bba8',4],[148,14,44,52,'#bfb09d',4],[298,0,72,56,'#c8bba8',4],[298,60,52,66,'#bfb09d',4],[0,148,54,60,'#d4c5ae',4],[80,134,82,48,'#c0b09a',4],[186,134,88,44,'#c8bba8',4],[0,210,54,80,'#bfb09d',4],[76,206,88,64,'#c0b09a',4],[186,206,82,58,'#bfb09d',4],[298,148,72,60,'#c8bba8',4],[298,212,72,80,'#c0b09a',4],[0,296,54,44,'#c8bba8',4],[76,276,260,64,'#bfb09d',4]];
-const PINS:Record<PlaceId,[number,number,string]> = {cattown:[74,108,'Cat Town'],bookstore:[222,96,'Bookstore'],golf:[196,232,'Mini Golf'],matcha:[300,118,'Matcha'],gallery:[96,186,'Gallery']};
-const VPT:Record<PlaceId,[number,number]> = {matcha:[326,148],bookstore:[254,122],cattown:[104,136],golf:[226,262],gallery:[124,214]};
-const HOME:[number,number]=[166,176];
+type Coordinates = {latitude:number; longitude:number};
+type Point = {x:number; y:number};
+type Camera = {center:Point; zoom:number};
+type Size = {width:number; height:number};
+type MapPin = {id:PlaceId; visits?:number; onPress?:()=>void};
 
-const MAP_WIDTH = 370;
-const MAP_HEIGHT = 340;
-const MIN_ZOOM = 1;
-const MAX_ZOOM = 3;
-const ZOOM_STEP = 1.5;
+const TILE_SIDE = 256;
+const MIN_ZOOM = 3;
+const MAX_ZOOM = 19;
+const CAMPUS = {latitude:37.4275,longitude:-122.1697};
+// These pins are illustrative positions for the prototype's venue data.
+const VENUES: Record<PlaceId,Coordinates> = {
+ matcha:{latitude:37.4259,longitude:-122.1710},
+ gallery:{latitude:37.4320,longitude:-122.1700},
+ bookstore:{latitude:37.4249,longitude:-122.1690},
+ cattown:{latitude:37.4295,longitude:-122.1653},
+ golf:{latitude:37.4237,longitude:-122.1787},
+};
+const TILE_HEADERS = {'User-Agent':'Elsewhere-CS147L/1.0 (+https://elsewhere-cs147.vercel.app/)'};
+const clamp = (n:number,min:number,max:number) => Math.min(max,Math.max(min,n));
+const wrap = (n:number,p:number) => ((n % p) + p) % p;
 
-type Camera = {x:number; y:number; zoom:number};
-type Gesture = {camera:Camera; x:number; y:number; distance:number; touches:number};
-
-function clamp(value:number, min:number, max:number) {
- return Math.max(min, Math.min(max, value));
+function project({latitude,longitude}:Coordinates):Point {
+ const radians = latitude * Math.PI / 180;
+ return {x:(longitude+180)/360,y:(1-Math.asinh(Math.tan(radians))/Math.PI)/2};
 }
 
-function constrain(camera:Camera, height:number):Camera {
- const zoom = clamp(camera.zoom, MIN_ZOOM, MAX_ZOOM);
- const halfWidth = MAP_WIDTH / (2 * zoom);
- const halfHeight = height / (2 * zoom);
- return {
-  zoom,
-  x:clamp(camera.x, halfWidth, MAP_WIDTH - halfWidth),
-  y:clamp(camera.y, halfHeight, MAP_HEIGHT - halfHeight),
- };
+function worldSize(zoom:number) {
+ return TILE_SIDE * 2 ** zoom;
+}
+
+function constrain(center:Point,zoom:number,size:Size):Camera {
+ const halfHeight = Math.min(.5,size.height / (2*worldSize(zoom)));
+ return {zoom,center:{x:wrap(center.x,1),y:clamp(center.y,halfHeight,1-halfHeight)}};
 }
 
 function touchInfo(event:GestureResponderEvent) {
- const [first, second] = event.nativeEvent.touches;
+ const [first,second] = event.nativeEvent.touches;
  if (!first) return null;
- if (!second) return {x:first.pageX, y:first.pageY, distance:0, touches:1};
- return {
-  x:(first.pageX + second.pageX) / 2,
-  y:(first.pageY + second.pageY) / 2,
-  distance:Math.max(1, Math.hypot(first.pageX - second.pageX, first.pageY - second.pageY)),
-  touches:2,
- };
+ if (!second) return {x:first.pageX,y:first.pageY,distance:0,count:1};
+ return {x:(first.pageX+second.pageX)/2,y:(first.pageY+second.pageY)/2,
+  distance:Math.max(1,Math.hypot(first.pageX-second.pageX,first.pageY-second.pageY)),count:2};
 }
 
-function MapControl({label, disabled, onPress, children}:{
- label:string; disabled?:boolean; onPress:()=>void; children:string;
+function MapButton({label,text,onPress,disabled=false}:{
+ label:string; text:string; onPress:()=>void; disabled?:boolean;
 }) {
- return <Pressable
-  accessibilityRole="button"
-  accessibilityLabel={label}
-  accessibilityState={{disabled:!!disabled}}
-  disabled={disabled}
-  onPress={onPress}
-  style={{minWidth:44,minHeight:44,paddingHorizontal:10,borderRadius:10,alignItems:'center',justifyContent:'center',
-   borderWidth:1,borderColor:C.line,backgroundColor:C.card,opacity:disabled ? .45 : 1}}
- >
-  <T size={14} weight="bold" color={C.plum}>{children}</T>
+ return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{disabled}}
+  onPress={onPress} disabled={disabled}
+  style={{minWidth:44,minHeight:44,paddingHorizontal:10,borderRadius:10,alignItems:'center',
+   justifyContent:'center',borderWidth:1,borderColor:C.line,backgroundColor:C.card,opacity:disabled ? .45 : 1}}>
+  <T weight="bold" color={C.plum}>{text}</T>
  </Pressable>;
 }
 
-function InteractiveMap({children, height, label, center = [MAP_WIDTH / 2, MAP_HEIGHT / 2]}:{
- children:React.ReactNode; height:number; label:string; center?:[number,number];
+function StreetMap({center,zoom,height,pins,trail=[]}:{
+ center:Coordinates; zoom:number; height:number; pins:MapPin[]; trail?:Coordinates[];
 }) {
- const initial = constrain({x:center[0], y:center[1], zoom:MIN_ZOOM}, height);
- const [camera, setCamera] = React.useState(initial);
- const liveCamera = React.useRef(camera);
- const viewportWidth = React.useRef(0);
- const gesture = React.useRef<Gesture|null>(null);
+ const initial = {center:project(center),zoom};
+ const [camera,setCamera] = React.useState(initial);
+ const [size,setSize] = React.useState<Size>({width:0,height});
+ const layout = React.useRef(size);
+ const live = React.useRef(camera);
 
- const update = React.useCallback((next:Camera) => {
-  liveCamera.current = constrain(next, height);
-  setCamera(liveCamera.current);
- }, [height]);
+ const update = React.useCallback((point:Point,level:number) => {
+  live.current = constrain(point,clamp(level,MIN_ZOOM,MAX_ZOOM),layout.current);
+  setCamera(live.current);
+ }, []);
 
- const responder = React.useMemo(() => PanResponder.create({
-  onMoveShouldSetPanResponderCapture:(event, state) =>
-   event.nativeEvent.touches.length > 1 || (
-    (height < MAP_HEIGHT || liveCamera.current.zoom > MIN_ZOOM) &&
-    Math.hypot(state.dx, state.dy) > 6
-   ),
-  onPanResponderGrant:(event) => {
-   const touch = touchInfo(event);
-   gesture.current = touch ? {...touch, camera:liveCamera.current} : null;
-  },
-  onPanResponderMove:(event) => {
-   const touch = touchInfo(event);
-   if (!touch || viewportWidth.current === 0) return;
-   const start = gesture.current;
-   if (!start || start.touches !== touch.touches) {
-    gesture.current = {...touch, camera:liveCamera.current};
-    return;
-   }
-   const zoom = start.touches === 2 ? start.camera.zoom * touch.distance / start.distance : start.camera.zoom;
-   const unitsPerPoint = MAP_WIDTH / (viewportWidth.current * clamp(zoom, MIN_ZOOM, MAX_ZOOM));
-   update({
-    x:start.camera.x - (touch.x - start.x) * unitsPerPoint,
-    y:start.camera.y - (touch.y - start.y) * unitsPerPoint,
-    zoom,
-   });
-  },
-  onPanResponderTerminationRequest:() => false,
-  onPanResponderRelease:() => {gesture.current = null;},
-  onPanResponderTerminate:() => {gesture.current = null;},
- }), [height, update]);
+ const responder = React.useMemo(() => {
+  let previous:ReturnType<typeof touchInfo> = null;
+  return PanResponder.create({
+   onStartShouldSetPanResponder:() => true,
+   onMoveShouldSetPanResponderCapture:(event,state) =>
+    event.nativeEvent.touches.length>1 || Math.hypot(state.dx,state.dy)>5,
+   onPanResponderGrant:event => {previous=touchInfo(event);},
+   onPanResponderMove:event => {
+    const touch=touchInfo(event);
+    const start=previous;
+    previous=touch;
+    if(!touch||!start||touch.count!==start.count) return;
+    const current=live.current;
+    const nextZoom=touch.count===2
+     ? clamp(current.zoom+Math.log2(touch.distance/start.distance),MIN_ZOOM,MAX_ZOOM)
+     : current.zoom;
+    const scale=worldSize(nextZoom);
+    update({x:current.center.x-(touch.x-start.x)/scale,y:current.center.y-(touch.y-start.y)/scale},nextZoom);
+   },
+   onPanResponderTerminationRequest:() => false,
+   onPanResponderRelease:() => {previous=null;},
+   onPanResponderTerminate:() => {previous=null;},
+  });
+ }, [update]);
 
- const viewWidth = MAP_WIDTH / camera.zoom;
- const viewHeight = height / camera.zoom;
+ const scale = worldSize(camera.zoom);
+ const tileLevel = Math.floor(camera.zoom);
+ const tileCount = 2 ** tileLevel;
+ const tileSide = scale / tileCount;
+ const left = camera.center.x*scale-size.width/2;
+ const top = camera.center.y*scale-size.height/2;
+ const columns = size.width ? Math.ceil((left+size.width)/tileSide)-Math.floor(left/tileSide) : 0;
+ const firstColumn = Math.floor(left/tileSide);
+ const firstRow = Math.max(0,Math.floor(top/tileSide));
+ const lastRow = Math.min(tileCount,Math.ceil((top+size.height)/tileSide));
+ const tiles = Array.from({length:columns},(_,index)=>firstColumn+index).flatMap(x =>
+  Array.from({length:Math.max(0,lastRow-firstRow)},(_,index)=>({x,y:firstRow+index})));
+ const screenPoint = (coords:Coordinates) => {
+  const point=project(coords);
+  const dx=wrap(point.x-camera.center.x+.5,1)-.5;
+  return {x:size.width/2+dx*scale,y:point.y*scale-top};
+ };
+ const visiblePins = pins.map(pin=>({...pin,...screenPoint(VENUES[pin.id])}))
+  .filter(pin=>size.width && pin.x>=0 && pin.x<=size.width && pin.y>=0 && pin.y<=size.height);
+ // The visit trail is local to campus. Do not draw a wrapped line across the world.
+ const showTrail = Math.abs(camera.center.x-project(CAMPUS).x)<.05 && camera.zoom>=13 && trail.length>1;
  return <View>
-  <View
-   {...responder.panHandlers}
-   onLayout={event => {viewportWidth.current = event.nativeEvent.layout.width;}}
-   style={{width:'100%',aspectRatio:MAP_WIDTH/height,borderRadius:12,overflow:'hidden',backgroundColor:'#d8e0cf'}}
+  <View {...responder.panHandlers}
+   onLayout={event=>{
+    const {width,height:measuredHeight}=event.nativeEvent.layout;
+    const nextSize={width,height:measuredHeight};
+    layout.current=nextSize;
+    setSize(nextSize);
+    update(live.current.center,live.current.zoom);
+   }}
+   style={{height,borderRadius:12,overflow:'hidden',backgroundColor:C.sage2}}
   >
-   <Svg width="100%" height="100%" viewBox={`${camera.x-viewWidth/2} ${camera.y-viewHeight/2} ${viewWidth} ${viewHeight}`}
-    accessibilityLabel={label}
-   >
-    {children}
-   </Svg>
+   <View pointerEvents="none" style={{position:'absolute',top:0,left:0,right:0,bottom:0}}>
+    {tiles.map(({x,y})=><Image key={`${tileLevel}/${x}/${y}`}
+     source={{uri:`https://tile.openstreetmap.org/${tileLevel}/${wrap(x,tileCount)}/${y}.png`,
+      headers:TILE_HEADERS,cache:'default'}}
+     accessible={false} resizeMode="stretch" fadeDuration={0}
+     style={{position:'absolute',left:x*tileSide-left,top:y*tileSide-top,width:tileSide+.5,height:tileSide+.5}}/>)}
+    {showTrail?<Svg width={size.width} height={size.height}>
+     <Polyline points={trail.map(coord=>{const p=screenPoint(coord);return `${p.x},${p.y}`;}).join(' ')}
+      fill="none" stroke={C.plum} strokeWidth={3} strokeLinejoin="round" strokeLinecap="round" opacity={.75}/>
+    </Svg>:null}
+   </View>
+   {visiblePins.map(pin=>{
+    const label=PLACES[pin.id].name;
+    const count=pin.visits===undefined?'':` · ${pin.visits}`;
+    return <React.Fragment key={pin.id}>
+    <View pointerEvents="none" style={{position:'absolute',left:pin.x-4,top:pin.y-4,width:8,height:8,
+     borderRadius:4,borderWidth:1,borderColor:C.card,backgroundColor:C.plum}}/>
+    <Pressable disabled={!pin.onPress} onPress={pin.onPress}
+     accessibilityRole={pin.onPress?'button':'text'}
+     accessibilityLabel={pin.visits===undefined?label:`${label}, ${pin.visits} visits`}
+     style={{position:'absolute',left:clamp(pin.x-57,0,Math.max(0,size.width-114)),
+      top:pin.y-36,width:114,minHeight:36,justifyContent:'center',alignItems:'center'}}>
+     <View style={{borderRadius:12,paddingHorizontal:7,paddingVertical:4,
+      borderWidth:1,borderColor:C.plum,backgroundColor:pin.visits===0?C.card:C.plum}}>
+      <T size={10} line={13} weight="bold" color={pin.visits===0?C.plum:C.card}>{label}{count}</T>
+     </View>
+    </Pressable>
+    </React.Fragment>;
+   })}
   </View>
-  <Row gap={8} style={{justifyContent:'flex-end',marginTop:8}}>
-   <MapControl label="Zoom out" disabled={camera.zoom <= MIN_ZOOM} onPress={() => update({...liveCamera.current,zoom:liveCamera.current.zoom/ZOOM_STEP})}>−</MapControl>
-   <MapControl label="Zoom in" disabled={camera.zoom >= MAX_ZOOM} onPress={() => update({...liveCamera.current,zoom:liveCamera.current.zoom*ZOOM_STEP})}>+</MapControl>
-   <MapControl label="Reset map view" onPress={() => update(initial)}>Reset view</MapControl>
+  <Row gap={8} style={{marginTop:8,justifyContent:'space-between',flexWrap:'wrap'}}>
+   <Pressable accessibilityRole="link" accessibilityLabel="OpenStreetMap attribution" hitSlop={6}
+    onPress={()=>void Linking.openURL('https://www.openstreetmap.org/copyright').catch(()=>{})}>
+    <T size={11} line={16} color={C.mute} style={{textDecorationLine:'underline'}}>© OpenStreetMap contributors</T>
+   </Pressable>
+   <Row gap={6}>
+    <MapButton label="Zoom out" text="−" disabled={camera.zoom<=MIN_ZOOM}
+     onPress={()=>update(live.current.center,live.current.zoom-1)}/>
+    <MapButton label="Zoom in" text="+" disabled={camera.zoom>=MAX_ZOOM}
+     onPress={()=>update(live.current.center,live.current.zoom+1)}/>
+    <MapButton label="Recenter map" text="Recenter" onPress={()=>update(initial.center,initial.zoom)}/>
+   </Row>
   </Row>
+  <T size={11} line={16} color={C.mute}>Venue pins are approximate for this prototype.</T>
  </View>;
 }
 
-export function DetailMap({place}: {place:PlaceId}) {
- const [x,y,label] = PINS[place];
- return <InteractiveMap key={place} height={150} center={[x,y]} label={`Illustrated campus map: ${PLACES[place].name}`}>
-  {MAPR.map(([xx,yy,w,h,color,r],i) => <Rect key={i} x={xx} y={yy} width={w} height={h} rx={r} fill={color}/>)}
-  <Ellipse cx={175} cy={85} rx={65} ry={35} fill="#c4d4b5"/>
-  <SvgText x={20} y={165} fontSize={9} fontFamily={F.bold} fill="#8a7e72">Palm Dr</SvgText>
-  <SvgText x={74} y={128} fontSize={9} fontFamily={F.bold} fill="#8a7e72">Campus Dr</SvgText>
-  <Circle cx={HOME[0]} cy={HOME[1]} r={18} fill={C.plum} opacity={.18}/>
-  <Circle cx={HOME[0]} cy={HOME[1]} r={7} fill={C.plum} stroke={C.card} strokeWidth={2}/>
-  <Rect x={x-31} y={y-22} width={62} height={20} rx={10} fill={C.plum}/>
-  <SvgText x={x} y={y-9} textAnchor="middle" fontSize={10} fontFamily={F.bold} fill={C.card}>{label}</SvgText>
-  <Circle cx={x} cy={y+3} r={4} fill={C.plum} stroke={C.card} strokeWidth={1}/>
-  <SvgText x={260} y={299} fontSize={8} fill="#a0978f">Stanford Campus</SvgText>
- </InteractiveMap>;
+export function DetailMap({place}:{place:PlaceId}) {
+ return <StreetMap key={place} center={VENUES[place]} zoom={17} height={210} pins={[{id:place}]}/>;
 }
 
-export function VisitMap({state,onPlace}: {state:State;onPlace:(p:PlaceId)=>void}){
- const {c}=visitStats(state),points=[HOME,...state.visits.map(v=>VPT[v.p])];
- return <InteractiveMap height={340} label="Map of places you've visited">
-   {MAPR.map(([x,y,w,h,col,r],i)=><Rect key={i} x={x} y={y} width={w} height={h} rx={r} fill={col} opacity={.5}/>)}
-   <Ellipse cx={175} cy={85} rx={65} ry={35} fill="#c4d4b5" opacity={.5}/>
-   <Polyline points={points.map(p=>p.join(',')).join(' ')} fill="none" stroke={C.plum} strokeWidth={2.5} strokeLinejoin="round" strokeLinecap="round" opacity={.75}/>
-   {(Object.keys(VPT) as PlaceId[]).map(k=>{const [x,y]=VPT[k],n=c[k]||0;return <G key={k} onPress={()=>onPlace(k)} accessibilityRole="button" accessibilityLabel={`${PLACES[k].name}, ${n} visits`}>
-    {n?<><Circle cx={x} cy={y} r={10+n*5} fill={C.pink} opacity={.35}/><Circle cx={x} cy={y} r={11} fill={C.plum} stroke={C.card} strokeWidth={2}/><SvgText x={x} y={y+4} textAnchor="middle" fontFamily={F.bold} fontSize={11} fill={C.card}>{n}</SvgText></>:<Circle cx={x} cy={y} r={9} fill={C.card} stroke="#8a7e72" strokeWidth={1.5} strokeDasharray="3 3"/>}
-    <SvgText x={x} y={y+(n?27+n*5:22)} textAnchor="middle" fontFamily={F.bold} fontSize={11} fill={n?C.ink2:'#8a7e72'}>{PLACES[k].name}</SvgText>
-   </G>})}
-   <Circle cx={HOME[0]} cy={HOME[1]} r={7} fill={C.ink2} stroke={C.card} strokeWidth={2}/><SvgText x={HOME[0]} y={HOME[1]-12} textAnchor="middle" fontFamily={F.bold} fontSize={10} fill={C.ink2}>You</SvgText>
-  </InteractiveMap>;
+export function VisitMap({state,onPlace}:{state:State; onPlace:(p:PlaceId)=>void}) {
+ const {c} = visitStats(state);
+ const pins = (Object.keys(VENUES) as PlaceId[]).map(id=>({id,visits:c[id]||0,onPress:()=>onPlace(id)}));
+ return <StreetMap center={CAMPUS} zoom={16} height={300} pins={pins}
+  trail={[CAMPUS,...state.visits.map(visit=>VENUES[visit.p])]}/>;
 }
