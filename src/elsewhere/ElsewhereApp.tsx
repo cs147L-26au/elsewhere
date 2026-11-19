@@ -5,14 +5,30 @@ import {Icon,type IconName} from './icons';
 import {Avatar,AvatarStack,Badge,Brand,BubbleIcon,Button,Card,Check,Chip,Col,ErrorMessage,Field,H2,Heading,Link,Picture,Ring,Round,Row,Segments,T,Tap,Toggle,TierSlider,DollarSlider} from './ui';
 import {PRICE_DESCRIPTIONS,PRICE_LABELS,type BudgetInterest,type BudgetTier} from './pricing';
 import {DetailMap,VisitMap} from './maps';
-import {COST,FREQ,FREQUENCIES,INTERESTS,PEOPLE,PLACES,activeTab,availabilityLabel,budgetCalc,circle,circleOf,displayName,fresh,money,previewCircles,ranked,reason,reduce,visiblePlaces,visitStats,why,type Action,type SimpleAction,type Frequency,type PersonId,type PlaceId,type Screen,type State,type Tab} from './model';
+import {COST,FREQ,FREQUENCIES,INTERESTS,PEOPLE,PLACES,activeTab,availabilityLabel,budgetCalc,circle,circleOf,displayName,fresh,money,previewCircles,ranked,reason,reduce,visiblePlaces,visitStats,why,type Action,type SimpleAction,type Frequency,type Plan,type PersonId,type PlaceId,type Screen,type State,type Tab} from './model';
+
+import {addEventToGoogleCalendar,formatFreeSlot,getTodayFreeSlot,GoogleCalendarError} from './googleCalendar';
 
 export interface ElsewhereProps {
  topInset?:number;
  bottomInset?:number;
  initialState?:State;
-
+ googleToken?:string|null;
+ googleAuthConfigured?:boolean;
+ googleAuthError?:string;
+ onConnectGoogle?:()=>void|Promise<void>;
+ onDisconnectGoogle?:()=>void|Promise<void>;
 }
+interface ElsewhereViewState extends State {
+ calendarStatus:string;
+ calendarError:string;
+ calendarLoading:boolean;
+ addingCalendarPlan:boolean;
+ calendarNeedsReconnect:boolean;
+}
+const initialCalendarState={
+ calendarStatus:'',calendarError:'',calendarLoading:false,addingCalendarPlan:false,calendarNeedsReconnect:false,
+};
 const NAV: [Tab,IconName,string][]=[['home','house','Home'],['discover','compass','Discover'],['circles','users','Circles'],['budget','wallet','Budget'],['profile','user','Profile']];
 const BODY:Partial<Record<Screen,{top:number;gap:number}>>={login:{top:16,gap:20},interests:{top:20,gap:20},onFriends:{top:8,gap:16},home:{top:16,gap:16},discover:{top:6,gap:12},explore:{top:12,gap:14},hangout:{top:8,gap:10},hangCircles:{top:12,gap:12},match:{top:16,gap:16},noMatch:{top:16,gap:16},meetup:{top:28,gap:18},confirmed:{top:16,gap:16},budget:{top:20,gap:16},editBudget:{top:10,gap:12},budgetDone:{top:16,gap:16},friends:{top:16,gap:16},circles:{top:16,gap:16},editCircle:{top:12,gap:12},circlesDone:{top:16,gap:16},profile:{top:12,gap:18},editInterests:{top:12,gap:20}};
 const BUDGET_CATEGORIES:{key:BudgetInterest;title:string;sub:string;icon:IconName}[]=[
@@ -23,18 +39,28 @@ const BUDGET_CATEGORIES:{key:BudgetInterest;title:string;sub:string;icon:IconNam
  {key:'wellness',title:'Wellness',sub:'Self-care & relaxation',icon:'heart'},
 ];
 /** A native implementation of the 21 original demo screens. No HTML/WebView. */
-export default class ElsewhereApp extends React.Component<ElsewhereProps,State>{
- state:State=this.props.initialState??fresh();
+export default class ElsewhereApp extends React.Component<ElsewhereProps,ElsewhereViewState>{
+ state:ElsewhereViewState={...(this.props.initialState??fresh()),...initialCalendarState};
+ private calendarSession=0;
+ private availabilityRequest=0;
+ private postingCalendarEvent=false;
  private backSubscription?:NativeEventSubscription;
  private matchTimer?:ReturnType<typeof setTimeout>;
  private toastTimer?:ReturnType<typeof setTimeout>;
- componentDidMount(){this.backSubscription=BackHandler.addEventListener('hardwareBackPress',()=>{if(this.state.sheet||this.state.hist.length||this.state.matching){this.send({type:'back'});return true;}return false;});}
- componentWillUnmount(){this.backSubscription?.remove();clearTimeout(this.matchTimer);clearTimeout(this.toastTimer);}
- componentDidUpdate(_previousProps:ElsewhereProps,previous:State){
+ componentDidMount(){this.backSubscription=BackHandler.addEventListener('hardwareBackPress',()=>{if(this.state.sheet||this.state.hist.length||this.state.matching){this.send({type:'back'});return true;}return false;});if(this.props.googleToken)void this.refreshCalendar();}
+ componentWillUnmount(){this.backSubscription?.remove();clearTimeout(this.matchTimer);clearTimeout(this.toastTimer);this.calendarSession++;this.availabilityRequest++;}
+ componentDidUpdate(previousProps:ElsewhereProps,previous:ElsewhereViewState){
   if(this.state.matching&&!previous.matching){clearTimeout(this.matchTimer);this.matchTimer=setTimeout(()=>this.send({type:'finishMatch'}),1400);}
   if(!this.state.matching&&previous.matching)clearTimeout(this.matchTimer);
   if(this.state.toastSerial!==previous.toastSerial){clearTimeout(this.toastTimer);if(this.state.toast){AccessibilityInfo.announceForAccessibility(this.state.toast);this.toastTimer=setTimeout(()=>this.send({type:'clearToast'}),2600);}}
 
+  if(this.props.googleToken!==previousProps.googleToken){
+   this.calendarSession++;
+   this.availabilityRequest++;
+   this.postingCalendarEvent=false;
+   this.setState(initialCalendarState);
+   if(this.props.googleToken)void this.refreshCalendar();
+  }
  }
  send=(a:Action)=>this.setState(s=>({...s,...reduce(s,a)}));
  action=(type:SimpleAction)=>()=>this.send({type});
@@ -44,6 +70,60 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,State>{
  backButton=()=> <Round icon="chevron-left" onPress={this.back} label="Back"/>;
  closeButton=()=> <Round icon="x" onPress={this.home} label="Close"/>;
  input=(field:Extract<Action,{type:'input'}>['field'])=>(value:string)=>this.send({type:'input',field,value});
+ refreshCalendar=async()=>{
+  const token=this.props.googleToken;
+  if(!token)return;
+  const request=++this.availabilityRequest;
+  this.setState({calendarLoading:true,calendarError:''});
+  try{
+   const slot=await getTodayFreeSlot(token);
+   if(request!==this.availabilityRequest)return;
+   this.setState({calendarStatus:slot?formatFreeSlot(slot):'No one-hour opening on your primary calendar today (9 AM–9 PM).',calendarNeedsReconnect:false});
+  }catch(error){
+   if(request!==this.availabilityRequest)return;
+   this.setState({
+    calendarStatus:'',
+    calendarError:error instanceof Error?error.message:'Could not check Google Calendar availability.',
+    calendarNeedsReconnect:error instanceof GoogleCalendarError&&error.status===401,
+   });
+  }finally{
+   if(request===this.availabilityRequest)this.setState({calendarLoading:false});
+  }
+ };
+ addToCalendar=async(plan:Plan)=>{
+  const token=this.props.googleToken;
+  if(!token||plan.cal||this.postingCalendarEvent||this.state.calendarNeedsReconnect)return;
+  const session=this.calendarSession;
+  this.postingCalendarEvent=true;
+  this.setState({addingCalendarPlan:true,calendarError:''});
+  try{
+   await addEventToGoogleCalendar(token,plan);
+   if(session!==this.calendarSession)return;
+   this.setState(state=>{
+    const index=state.plans.findIndex(p=>p.p===plan.p&&p.startAt===plan.startAt);
+    return {...state,...reduce(state,{type:'calendarAdded',value:index})};
+   });
+  }catch(error){
+   if(session!==this.calendarSession)return;
+   this.setState({
+    calendarError:error instanceof Error?error.message:'Could not add the outing to Google Calendar.',
+    calendarNeedsReconnect:error instanceof GoogleCalendarError&&error.status===401,
+   });
+  }finally{
+   if(session===this.calendarSession){
+    this.postingCalendarEvent=false;
+    this.setState({addingCalendarPlan:false});
+   }
+  }
+ };
+ calendarAction(plan:Plan|undefined){
+  const s=this.state;
+  if(!plan||!this.props.googleToken)return null;
+  if(plan.cal)return <T size={12} color={C.mute}>Added to Google Calendar</T>;
+  if(s.calendarNeedsReconnect)return null;
+  if(s.addingCalendarPlan)return <T size={12} color={C.mute} accessibilityLiveRegion="polite">Adding outing to Google Calendar…</T>;
+  return <Button ghost icon="calendar-plus" onPress={()=>void this.addToCalendar(plan)}>Add to Google Calendar</Button>;
+ }
  directions=(mode:'walking'|'transit'|'driving'='walking')=>{
   const name=PLACES[this.state.place].name;
   const url=`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(name+' near Stanford University')}&travelmode=${mode}`;
@@ -168,7 +248,7 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,State>{
  renderMeetup(){const s=this.state,k=s.matchWith;if(!k)return this.renderNoMatch();const f=PEOPLE[k],p=PLACES[s.place],c=circle(s,s.hangCircle);return <>
   <Brand right={this.closeButton()}/><Heading title="Meetup confirmed" sub={`A little serendipity. You’re meeting ${f.name} for ${p.name}.`}/>
   {this.placeSummary()}<Row style={{backgroundColor:C.sage,borderRadius:16,paddingVertical:10,paddingHorizontal:12}}><Avatar id={k}/><Col gap={4} style={{alignItems:'flex-start'}}><Badge icon="users">{c.name}</Badge><T size={16} line={21} weight="bold">With {f.name} · confirmed</T></Col></Row>
-  <Col gap={4}><Button onPress={()=>this.directions()}>Open directions</Button><Button ghost onPress={this.home}>Done</Button></Col>
+  <Col gap={4}><Button onPress={()=>this.directions()}>Open directions</Button>{this.calendarAction(s.plans[0])}{s.calendarError?<ErrorMessage>{s.calendarError}</ErrorMessage>:null}<Button ghost onPress={this.home}>Done</Button></Col>
  </>;}
  renderConfirmed(){
   const s=this.state,p=PLACES[s.place],plan=s.plans[0];
@@ -177,6 +257,8 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,State>{
    {this.placeSummary('solo')}<T size={13} line={20} color={C.mute}>{money(plan?.amount??COST[p.price])} in planned spending for this visit.</T>
    <Col gap={8}><Button ghost icon="map-pin" onPress={()=>this.directions()}>View walking directions</Button>
     {plan?<Button ghost icon="share-2" onPress={()=>void Share.share({message:`${plan.placeName} · ${plan.when}`})}>Share outing</Button>:null}
+    {this.calendarAction(plan)}
+    {s.calendarError?<ErrorMessage>{s.calendarError}</ErrorMessage>:null}
     <Button onPress={this.home}>Done</Button>
    </Col>
   </>;
@@ -271,8 +353,19 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,State>{
     <Col gap={0} style={{flex:1}}><T size={14} weight="bold">My availability</T><T size={12} color={C.mute}>{availabilityLabel(s.availability)}</T></Col>
     <Link onPress={this.action('editAvailability')}>Edit</Link>
    </Row>
+   <Col gap={8} style={{paddingVertical:12,borderTopWidth:1,borderTopColor:C.blush}}>
+    <T size={14} weight="bold">Google Calendar</T>
+    <T size={12} color={C.mute}>{s.calendarLoading?'Checking your calendar…':s.calendarStatus||'Connect to find a free hour today and add confirmed outings.'}</T>
+    {this.props.googleToken&&!s.calendarNeedsReconnect
+     ?<Link onPress={()=>void this.refreshCalendar()}>Refresh free time</Link>
+     :this.props.googleAuthConfigured?<Link onPress={()=>void this.props.onConnectGoogle?.()}>{s.calendarNeedsReconnect?'Reconnect Google Calendar':'Connect Google Calendar'}</Link>
+     :<T size={12} color={C.mute}>Google Calendar is unavailable on this build.</T>}
+    {this.props.googleToken?<Link onPress={()=>void this.props.onDisconnectGoogle?.()}>Disconnect Google Calendar</Link>:null}
+    {this.props.googleAuthError?<ErrorMessage>{this.props.googleAuthError}</ErrorMessage>:null}
+    {s.calendarError?<ErrorMessage>{s.calendarError}</ErrorMessage>:null}
+   </Col>
    {s.plans.length?s.plans.map((p,i)=><Row key={i} style={{...srow,borderTopWidth:1,borderTopColor:C.blush}}>
-    <Col gap={0} style={{flex:1}}><T size={14} weight="bold">{p.placeName}</T><T size={12} color={C.mute}>{p.when}{p.w?' · with '+PEOPLE[p.w].name:''}</T></Col>
+    <Col gap={0} style={{flex:1}}><T size={14} weight="bold">{p.placeName}</T><T size={12} color={C.mute}>{p.when}{p.w?' · with '+PEOPLE[p.w].name:''}</T>{this.calendarAction(p)}</Col>
    </Row>):<T size={13} color={C.mute} style={{paddingVertical:12}}>Confirmed outings appear here.</T>}
   </Card></Col>
   <Col gap={10}><H2>Settings</H2><Card style={{paddingVertical:4,paddingHorizontal:12}}><Row style={srow}><T size={14} line={19} weight="bold" style={{flex:1}}>Free-time nudges</T><Toggle on={s.notif} label="Free-time nudges" onPress={()=>this.send({type:'toggle',field:'notif'})}/></Row><Row style={{...srow,borderTopWidth:1,borderTopColor:C.blush}}><Tap onPress={()=>this.send({type:'tab',screen:'budget'})} style={{flex:1}}><T size={14} line={19} weight="bold">Spending budget</T></Tap><T size={13} line={18} color={C.mute}>Set by category</T></Row></Card><Button ghost icon="log-out" onPress={this.action('logout')}>Log out</Button></Col>

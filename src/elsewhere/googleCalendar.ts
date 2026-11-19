@@ -47,6 +47,7 @@ function ceilToHalfHour(date:Date):Date{
  next.setSeconds(0,0);
  const remainder=next.getMinutes()%30;
  if(remainder)next.setMinutes(next.getMinutes()+30-remainder);
+ else if(next<date)next.setMinutes(next.getMinutes()+30);
  return next;
 }
 
