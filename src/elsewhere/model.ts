@@ -17,7 +17,7 @@ export type Frequency = 'daily' | 'weekly' | 'monthly';
 export type Category = 'food' | 'act' | 'other';
 export type Price = 'Free' | '$' | '$$';
 export type Screen = 'login' | 'interests' | 'onFriends' | 'home' | 'discover' | 'explore' |
- 'hangout' | 'hangCircles' | 'match' | 'noMatch' | 'meetup' | 'confirmed' | 'budget' |
+ 'hangout' | 'availability' | 'hangCircles' | 'match' | 'noMatch' | 'meetup' | 'confirmed' | 'budget' |
  'editBudget' | 'budgetDone' | 'friends' | 'circles' | 'editCircle' | 'circlesDone' |
  'profile' | 'editInterests';
 export type CircleId = 'close' | 'friends' | 'acq';
@@ -38,14 +38,16 @@ export const PEOPLE: Record<PersonId,{name:string;img:string}> = {tom:{name:'Tom
 export const INTERESTS = [['Cafés','coffee'],['Art','palette'],['Music','music'],['Outdoors','trees'],['Food','utensils-crossed'],['Events','calendar'],['Wellness','heart'],['Surprise me','sparkles']] as const;
 export const FREQ = {daily:{label:'Daily',period:'today',per:'per day',title:'Today'},weekly:{label:'Weekly',period:'this week',per:'per week',title:'This Week'},monthly:{label:'Monthly',period:'this month',per:'per month',title:'This Month'}};
 export const FREQUENCIES = Object.keys(FREQ) as Frequency[];
-export const TAB_OF: Partial<Record<Screen, Tab>> = {noMatch:'discover',home:'home',discover:'discover',explore:'discover',confirmed:'discover',budget:'budget',editBudget:'budget',budgetDone:'budget',friends:'circles',circles:'circles',editCircle:'circles',circlesDone:'circles',hangout:'discover',hangCircles:'discover',match:'discover',meetup:'discover',profile:'profile',editInterests:'profile'};
+export const TAB_OF: Partial<Record<Screen, Tab>> = {noMatch:'discover',home:'home',discover:'discover',explore:'discover',confirmed:'discover',budget:'budget',editBudget:'budget',budgetDone:'budget',friends:'circles',circles:'circles',editCircle:'circles',circlesDone:'circles',hangout:'discover',availability:'discover',hangCircles:'discover',match:'discover',meetup:'discover',profile:'profile',editInterests:'profile'};
 export interface Circle {id:CircleId;name:string;members:PersonId[];bg:string}
 export interface Visit {p:PlaceId;d:string;w?:PersonId}
-export interface Plan {p:PlaceId;when:string;cal:boolean;startAt:string;endAt:string;placeName:string;description:string;w?:PersonId}
+export interface Availability {date:string;time:string;minutes:number}
+export interface Plan {amount?:number;p:PlaceId;when:string;cal:boolean;startAt:string;endAt:string;placeName:string;description:string;w?:PersonId}
 export interface State {
  screen:Screen;hist:Screen[]; email:string;pw:string;showPw:boolean;loginErr:string;
  interests:string[];intErr:boolean;onboardFriends:PersonId[];friendQ:string;addMode:boolean;contactsSynced:boolean;contactPromptOpen:boolean;
- friends:PersonId[];circles:Circle[];place:PlaceId;mapQ:string;filter:{price:Price[];walk:number};
+ friends:PersonId[];circles:Circle[];place:PlaceId;mapQ:string;filter:{price:Price[];walk:number;maxPrice?:number};
+ availability:Availability;availabilityDraft:Availability;availabilityFrom:'profile'|'outing';availabilityError:string;visitSpend:string;
  sheet:null|'filters'|'forgot';resetEmail:string;resetError:boolean;
  mode:'friends'|'solo';hangCircle:CircleId;matchWith:PersonId|null;matching:boolean;
  budget:{freq:Frequency;amt:Record<Frequency,number>;spent:Record<Frequency,Record<Category,number>>};
@@ -62,6 +64,7 @@ budgetPrefs: { ...DEFAULT_BUDGET_PREFS }, // budget slider prefs
  friends:['tom','jake','sarah','lynn'],
  circles:[{id:'close',name:'Close Friends',members:['jake','lynn'],bg:'#ede0e8'},{id:'friends',name:'Friends',members:['tom','sarah'],bg:'#f2ecdf'},{id:'acq',name:'Acquaintances',members:[],bg:'#e7eddf'}],
  place:'golf',mapQ:'',filter:{price:[],walk:15},sheet:null,resetEmail:'',resetError:false,
+ availability:defaultAvailability(),availabilityDraft:defaultAvailability(),availabilityFrom:'outing',availabilityError:'',visitSpend:'',
  mode:'friends',hangCircle:'close',matchWith:null,matching:false,
  budget:{freq:'weekly',amt:{daily:10,weekly:50,monthly:200},spent:{daily:{food:5,act:0,other:0},weekly:{food:15,act:5,other:5},monthly:{food:60,act:25,other:15}}},
  draft:null,customOpen:false,customText:'',budErr:false,lastSave:null,
@@ -71,7 +74,7 @@ budgetPrefs: { ...DEFAULT_BUDGET_PREFS }, // budget slider prefs
 };}
 export const money=(n:number)=>'$'+(Math.round(n*100)/100).toString();
 export const circle=(s:State,id:CircleId)=>s.circles.find(c=>c.id===id)!;
-export const circleOf=(s:State,k:PersonId)=>s.circles.find(c=>c.members.includes(k))?.name||'Friend';
+export const circleOf=(s:State,k:PersonId)=>s.circles.find(c=>c.members.includes(k))?.name||'No circle assigned';
 export const displayName=(s:State)=>{const n=s.email.split('@')[0].split(/[._\d+-]/)[0];return n?n[0].toUpperCase()+n.slice(1):'You'};
 export function visitStats(s:State){const c:Partial<Record<PlaceId,number>>={};s.visits.forEach(v=>c[v.p]=(c[v.p]||0)+1);const ids=Object.keys(c) as PlaceId[];const top=[...ids].sort((a,b)=>(c[b]||0)-(c[a]||0))[0]||'matcha';return {c,places:ids.length,top,mins:s.visits.reduce((a,v)=>a+parseInt(PLACES[v.p].dur.replace(/\D/g,'')),0),withF:s.visits.filter(v=>v.w).length};}
 export const why=(s:State,k:PlaceId)=>TAGS[k].filter(t=>s.interests.includes(t));
@@ -80,32 +83,94 @@ export function placePriceTier(k:PlaceId):PlacePriceTier {return demoPriceToTier
 export function placeBudgetMatch(s:State,k:PlaceId):boolean|null {return priceFitsBudget(placePriceTier(k),s.budgetPrefs[budgetCategoryForPlace(k)]);}
 export function ranked(s:State){const vc=visitStats(s).c,sur=s.interests.includes('Surprise me');const pool=PLACE_IDS.map(k=>({k,s:why(s,k).length*2+(sur&&!vc[k]?1:0)})).sort((a,b)=>b.s-a.s||PLACES[a.k].mins-PLACES[b.k].mins);const out:PlaceId[]=[],seen=new Set<string>();while(pool.length){let i=pool.findIndex(x=>x.s>0&&why(s,x.k).some(t=>!seen.has(t)));if(i<0)i=0;const [x]=pool.splice(i,1);why(s,x.k).forEach(t=>seen.add(t));out.push(x.k)}return out.map((k,index)=>({k,index,match:placeBudgetMatch(s,k)})).sort((a,b)=>{const priority=(match:boolean|null)=>match===true?0:match===null?1:2;return priority(a.match)-priority(b.match)||a.index-b.index;}).map(item=>item.k);}
 export function reason(s:State,k:PlaceId){const w=why(s,k);return w.length?'Because you like '+w.join(' and '):s.interests.includes('Surprise me')&&!visitStats(s).c[k]?'Something new for you':'Popular nearby';}
-export function budgetCalc(s:State){const b=s.budget,f=b.freq,sp=b.spent[f],spent=sp.food+sp.act+sp.other;return {f,amt:b.amt[f],sp,spent,rem:b.amt[f]-spent};}
-export function visiblePlaces(s:State){const q=s.mapQ.trim().toLowerCase(),f=s.filter,r=ranked(s);return PLACE_IDS.filter(k=>{const p=PLACES[k];return(!q||p.name.toLowerCase().includes(q))&&(!f.price.length||f.price.includes(p.price))&&p.mins<=f.walk&&placeBudgetMatch(s,k)!==false}).sort((a,b)=>r.indexOf(a)-r.indexOf(b));}
+export function budgetCalc(s:State){
+ const b=s.budget,f=b.freq,sp={...b.spent[f]},from=new Date();
+ from.setHours(0,0,0,0);
+ if(f==='weekly')from.setDate(from.getDate()-(from.getDay()+6)%7);
+ if(f==='monthly')from.setDate(1);
+ const until=new Date(from);
+ if(f==='monthly')until.setMonth(until.getMonth()+1);
+ else until.setDate(until.getDate()+(f==='weekly'?7:1));
+ for(const plan of s.plans){
+  const start=Date.parse(plan.startAt);
+  if(plan.amount!==undefined&&start>=from.getTime()&&start<until.getTime())sp[PLACES[plan.p].cat]+=plan.amount;
+ }
+ const spent=Math.round((sp.food+sp.act+sp.other)*100)/100;
+ return {f,amt:b.amt[f],sp,spent,rem:Math.round((b.amt[f]-spent)*100)/100};
+}
+export function visiblePlaces(s:State){const q=s.mapQ.trim().toLowerCase(),f=s.filter,r=ranked(s);return PLACE_IDS.filter(k=>{const p=PLACES[k];return(!q||p.name.toLowerCase().includes(q))&&(!f.price.length||f.price.includes(p.price))&&(f.maxPrice===undefined||COST[p.price]<=f.maxPrice)&&p.mins<=f.walk&&placeBudgetMatch(s,k)!==false}).sort((a,b)=>r.indexOf(a)-r.indexOf(b));}
 export function activeTab(s:State):Tab|undefined {if(s.screen==='explore'){const prev=s.hist[s.hist.length-1];if(prev&&TAB_OF[prev])return TAB_OF[prev];}return TAB_OF[s.screen];}
-export type InputField='email'|'pw'|'friendQ'|'mapQ'|'circleQ'|'resetEmail'|'customText';
-export type SimpleAction = 'back'|'home'|'togglePw'|'login'|'signup'|'forgot'|'sendReset'|'toFriends'|'toMap'|'editInterests'|'saveInterests'|'friendsAdd'|'filters'|'closeSheet'|'clearFilters'|'plan'|'hangContinue'|'findMatch'|'finishMatch'|'goSolo'|'otherCircle'|'notifyMe'|'confirmMeetup'|'budget'|'editBudget'|'custom'|'saveBudget'|'circles'|'friendsTab'|'saveCircle'|'logout'|'clearToast'|'requestContactSync'|'allowContactSync'|'cancelContactSync';
-export type Action = {type:SimpleAction}|{type:'budgetTier';category:BudgetInterest;value:BudgetTier}|{type:'input';field:InputField;value:string}|{type:'go';screen:Screen}|{type:'tab';screen:Tab}|{type:'place';id:PlaceId}|{type:'interest'|'draftInterest';value:string}|{type:'onboardFriend'|'circleMember';id:PersonId}|{type:'finishOnboard';skip?:boolean}|{type:'mode';value:'solo'|'friends'}|{type:'hangCircle'|'editCircle';id:CircleId}|{type:'frequency';value:Frequency}|{type:'preset'|'step'|'walk';value:number}|{type:'calendarAdded';value:number}|{type:'price';value:Price}|{type:'mapView';value:'map'|'list'}|{type:'toggle';field:'notif'}|{type:'toast';message:string};
+export type InputField='email'|'pw'|'friendQ'|'mapQ'|'circleQ'|'resetEmail'|'customText'|'visitSpend';
+export type SimpleAction = 'back'|'home'|'togglePw'|'login'|'signup'|'forgot'|'sendReset'|'toFriends'|'toMap'|'editInterests'|'saveInterests'|'friendsAdd'|'filters'|'closeSheet'|'clearFilters'|'plan'|'hangContinue'|'findMatch'|'finishMatch'|'goSolo'|'otherCircle'|'notifyMe'|'confirmMeetup'|'budget'|'editBudget'|'custom'|'saveBudget'|'circles'|'friendsTab'|'saveCircle'|'logout'|'clearToast'|'requestContactSync'|'allowContactSync'|'cancelContactSync'|'editAvailability'|'saveAvailability';
+export type Action = {type:SimpleAction}|{type:'availabilityInput';field:'date'|'time';value:string}|{type:'availabilityMinutes'|'maxPrice';value:number}|{type:'removeFriend';id:PersonId}|{type:'budgetTier';category:BudgetInterest;value:BudgetTier}|{type:'input';field:InputField;value:string}|{type:'go';screen:Screen}|{type:'tab';screen:Tab}|{type:'place';id:PlaceId}|{type:'interest'|'draftInterest';value:string}|{type:'onboardFriend'|'circleMember';id:PersonId}|{type:'finishOnboard';skip?:boolean}|{type:'mode';value:'solo'|'friends'}|{type:'hangCircle'|'editCircle';id:CircleId}|{type:'frequency';value:Frequency}|{type:'preset'|'step'|'walk';value:number}|{type:'calendarAdded';value:number}|{type:'price';value:Price}|{type:'mapView';value:'map'|'list'}|{type:'toggle';field:'notif'}|{type:'toast';message:string};
 const flip=<T,>(a:T[],v:T):T[]=>a.includes(v)?a.filter(x=>x!==v):[...a,v];
 function enter(s:State,screen:Screen,replace=false){if(!replace&&s.screen!==screen)s.hist.push(s.screen);s.screen=screen;s.sheet=null;s.toast='';if(screen!=='match')s.matching=false;}
 function root(s:State,screen:Screen){s.hist=[];enter(s,screen,true);}
 function notify(s:State,text:string){s.toast=text;s.toastSerial++;}
 function formatTime(date:Date){const hour=date.getHours()%12||12,minute=String(date.getMinutes()).padStart(2,'0');return `${hour}:${minute}${date.getHours()<12?'am':'pm'}`;}
-function makePlan(placeId:PlaceId,friend?:PersonId):Plan{
- const place=PLACES[placeId],start=new Date();
- start.setHours(15,friend?30:0,0,0);
- if(start<=new Date())start.setDate(start.getDate()+1);
- const end=new Date(start);end.setHours(end.getHours()+1);
- const today=new Date();
- const day=start.toDateString()===today.toDateString()?'Today':start.toDateString()===new Date(today.getFullYear(),today.getMonth(),today.getDate()+1).toDateString()?'Tomorrow':start.toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'});
- return {p:placeId,when:`${day} · ${formatTime(start)}–${formatTime(end)}`,cal:false,startAt:start.toISOString(),endAt:end.toISOString(),placeName:place.name,description:place.tag,...(friend?{w:friend}:{})};
+function defaultAvailability():Availability {
+ const date=new Date();
+ date.setMinutes(Math.ceil((date.getMinutes()+1)/15)*15,0,0);
+ const pad=(n:number)=>String(n).padStart(2,'0');
+ return {date:`${date.getFullYear()}-${pad(date.getMonth()+1)}-${pad(date.getDate())}`,time:`${pad(date.getHours())}:${pad(date.getMinutes())}`,minutes:60};
 }
-function confirm(s:State,friend?:PersonId){const p=PLACES[s.place],amt=COST[p.price];FREQUENCIES.forEach(f=>s.budget.spent[f][p.cat]+=amt);s.visits.push({p:s.place,d:'Today',...(friend?{w:friend}:{})});const plan=makePlan(s.place,friend);s.plans.unshift(plan);s.lastVisit=p.name+(friend?' with '+PEOPLE[friend].name+' · '+formatTime(new Date(plan.startAt)):' · '+dayLabel(plan.startAt)+' '+formatTime(new Date(plan.startAt)));enter(s,friend?'meetup':'confirmed');}
-function dayLabel(value:string){const date=new Date(value),today=new Date();return date.toDateString()===today.toDateString()?'Today':date.toDateString()===new Date(today.getFullYear(),today.getMonth(),today.getDate()+1).toDateString()?'Tomorrow':date.toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'});}
+export function parseMoney(value:string):number|null {
+ const text=value.trim();
+ if(!/^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(text))return null;
+ const cents=Math.round(Number(text)*100);
+ return Number.isSafeInteger(cents)?cents/100:null;
+}
+function availabilityWindow(value:Availability){
+ const {date,time,minutes}=value;
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!/^\d{2}:\d{2}$/.test(time))return null;
+ const start=new Date(date+'T'+time+':00');
+ const pad=(n:number)=>String(n).padStart(2,'0');
+ const localDate=`${start.getFullYear()}-${pad(start.getMonth()+1)}-${pad(start.getDate())}`;
+ const localTime=`${pad(start.getHours())}:${pad(start.getMinutes())}`;
+ if(localDate!==date||localTime!==time||![30,45,60,90,120].includes(minutes))return null;
+ return {start,end:new Date(start.getTime()+minutes*60000)};
+}
+function windowError(s:State,value:Availability,minimum:number):string{
+ const window=availabilityWindow(value);
+ if(!window||window.start.getTime()<=Date.now())return 'Enter a future date and time.';
+ if(value.minutes<minimum)return `Allow at least ${minimum} minutes for the outing.`;
+ if(s.plans.some(p=>window.start.getTime()<Date.parse(p.endAt)&&window.end.getTime()>Date.parse(p.startAt)))return 'That time overlaps another outing.';
+ return '';
+}
+function windowLabel(start:Date,end:Date){
+ const date=start.toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'});
+ const endDay=start.toDateString()===end.toDateString()?'':end.toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'})+' ';
+ return `${date} · ${formatTime(start)}–${endDay}${formatTime(end)}`;
+}
+export function availabilityLabel(value:Availability){
+ const window=availabilityWindow(value);
+ return window?windowLabel(window.start,window.end):'Set your free time';
+}
+export function previewCircles(s:State){
+ return s.circles.map(c=>({...c,members:c.id===s.editCircle?[...s.circleDraft]:c.members.filter(k=>!s.circleDraft.includes(k))}));
+}
+function beginAvailability(s:State,from:'profile'|'outing'){
+ s.availabilityFrom=from;
+ const start=availabilityWindow(s.availability)?.start.getTime()??0;
+ s.availabilityDraft={...(start>Date.now()?s.availability:defaultAvailability())};
+ s.availabilityError='';
+ enter(s,'availability');
+}
+function confirm(s:State,friend?:PersonId){
+ const p=PLACES[s.place];
+ const error=windowError(s,s.availability,parseInt(p.dur.replace(/\D/g,'')));
+ const window=availabilityWindow(s.availability);
+ if(error||!window){if(s.screen!=='availability')beginAvailability(s,'outing');s.availabilityError=error;return;}
+ const {start,end}=window,amount=parseMoney(s.visitSpend)??COST[p.price];
+ const plan:Plan={p:s.place,when:windowLabel(start,end),cal:false,startAt:start.toISOString(),endAt:end.toISOString(),placeName:p.name,description:p.tag,amount,...(friend?{w:friend}:{})};
+ s.plans.unshift(plan);
+ s.lastVisit=p.name+' · '+plan.when;
+ enter(s,friend?'meetup':'confirmed',s.screen==='availability');
+}
 export function reduce(state:State,a:Action):State {
  const s:State=JSON.parse(JSON.stringify(state));
  switch(a.type){
- case 'input':s[a.field]=a.value;if(a.field==='email'||a.field==='pw')s.loginErr='';if(a.field==='resetEmail')s.resetError=false;if(a.field==='customText'){const v=Number(a.value.trim());s.draft=a.value.trim()!==''&&Number.isFinite(v)?Math.round(v*100)/100:null;s.budErr=false;}break;
+ case 'input':s[a.field]=a.value;if(a.field==='email'||a.field==='pw')s.loginErr='';if(a.field==='resetEmail')s.resetError=false;if(a.field==='customText'){s.draft=parseMoney(a.value);s.budErr=false;}if(a.field==='visitSpend')s.availabilityError='';break;
  case 'go':enter(s,a.screen);break;
  case 'tab':root(s,a.screen);break;
  case 'back':if(s.sheet){s.sheet=null;break;}s.screen=s.hist.pop()||'home';s.sheet=null;s.matching=false;break;
@@ -133,9 +198,24 @@ export function reduce(state:State,a:Action):State {
  case 'clearFilters':s.filter={price:[],walk:15};s.mapQ='';break;
  case 'price':s.filter.price=flip(s.filter.price,a.value);break;
  case 'walk':s.filter.walk=a.value;break;
- case 'plan':s.mode='friends';enter(s,'hangout');break;
+ case 'plan':s.mode='friends';s.hangCircle='close';s.visitSpend='';enter(s,'hangout');break;
  case 'mode':s.mode=a.value;break;
- case 'hangContinue':if(s.screen!=='hangout')break;if(s.mode==='solo')confirm(s);else enter(s,'hangCircles');break;
+ case 'hangContinue':if(s.screen==='hangout')beginAvailability(s,'outing');break;
+ case 'editAvailability':beginAvailability(s,'profile');break;
+ case 'availabilityInput':s.availabilityDraft[a.field]=a.value;s.availabilityError='';break;
+ case 'availabilityMinutes':s.availabilityDraft.minutes=a.value;s.availabilityError='';break;
+ case 'saveAvailability':{
+  const profile=s.availabilityFrom==='profile';
+  s.availabilityError=windowError(s,s.availabilityDraft,profile?30:parseInt(PLACES[s.place].dur.replace(/\D/g,'')));
+  if(!profile&&s.visitSpend.trim()&&parseMoney(s.visitSpend)===null)s.availabilityError||='Enter a planned amount of $0 or more.';
+  if(s.availabilityError)break;
+  s.availability={...s.availabilityDraft};
+  if(profile){s.screen=s.hist.pop()||'profile';notify(s,'Availability saved.');}
+  else if(s.mode==='solo')confirm(s);
+  else enter(s,'hangCircles');
+  break;
+ }
+ case 'maxPrice':s.filter.maxPrice=a.value>=50?undefined:a.value;s.filter.price=[];break;
  case 'hangCircle':s.hangCircle=a.id;break;
  case 'findMatch':if(s.screen!=='hangCircles')break;s.matchWith=null;s.matching=true;enter(s,'match');break;
  case 'finishMatch':if(s.screen!=='match'||!s.matching)break;s.matching=false;s.matchWith=circle(s,s.hangCircle).members.find(k=>WANTS[k].includes(s.place))||null;if(!s.matchWith)enter(s,'noMatch',true);break;
@@ -146,17 +226,23 @@ export function reduce(state:State,a:Action):State {
  case 'calendarAdded':if(s.plans[a.value]){s.plans[a.value].cal=true;notify(s,'Added to Google Calendar.');}break;
   case 'budgetTier':s.budgetPrefs[a.category]=a.value;break;
  case 'budget':root(s,'budget');break;
- case 'editBudget':s.draft=null;s.customOpen=false;s.customText='';s.budErr=false;enter(s,'editBudget');break;
- case 'frequency':s.budget.freq=a.value;if(s.screen==='editBudget'){s.draft=null;s.customOpen=false;s.customText='';s.budErr=false;}break;
- case 'preset':s.draft=a.value;s.customOpen=false;s.budErr=false;break;
+ case 'editBudget':s.draft=s.budget.amt[s.budget.freq];s.customOpen=false;s.customText=String(s.draft);s.budErr=false;enter(s,'editBudget');break;
+ case 'frequency':s.budget.freq=a.value;if(s.screen==='editBudget'){s.draft=s.budget.amt[a.value];s.customOpen=false;s.customText=String(s.draft);s.budErr=false;}break;
+ case 'preset':s.draft=a.value;s.customText=String(a.value);s.budErr=false;break;
  case 'step':s.draft=Math.max(5,Math.round(((s.draft??s.budget.amt[s.budget.freq])+a.value)/5)*5);s.customText=String(s.draft);s.budErr=false;break;
- case 'custom':s.customOpen=true;s.draft=null;s.customText='';s.budErr=false;break;
- case 'saveBudget':if(s.draft===null||!Number.isFinite(s.draft)||s.draft<=0){s.budErr=true;break;}s.lastSave=s.budget.amt[s.budget.freq];s.budget.amt[s.budget.freq]=s.draft;s.budErr=false;enter(s,'budgetDone',true);break;
+ case 'custom':s.customOpen=!s.customOpen;break;
+ case 'saveBudget':if(s.draft===null||!Number.isFinite(s.draft)||s.draft<0){s.budErr=true;break;}s.lastSave=s.budget.amt[s.budget.freq];s.budget.amt[s.budget.freq]=s.draft;s.budErr=false;enter(s,'budgetDone',true);break;
  case 'circles':root(s,'circles');break;
  case 'friendsTab':root(s,'friends');break;
  case 'editCircle':s.editCircle=a.id;s.circleDraft=[...circle(s,a.id).members];s.circleQ='';enter(s,'editCircle');break;
  case 'circleMember':s.circleDraft=flip(s.circleDraft,a.id);break;
- case 'saveCircle':{const c=circle(s,s.editCircle),d=s.circleDraft;for(const other of s.circles)if(other!==c)other.members=other.members.filter(k=>!d.includes(k));c.members=[...d];s.circleDraft=[];s.circleQ='';enter(s,'circlesDone',true);break;}
+ case 'saveCircle':s.circles=previewCircles(s);s.circleDraft=[];s.circleQ='';enter(s,'circlesDone',true);break;
+ case 'removeFriend':
+  s.friends=s.friends.filter(k=>k!==a.id);
+  s.circles.forEach(c=>{c.members=c.members.filter(k=>k!==a.id);});
+  s.onboardFriends=s.onboardFriends.filter(k=>k!==a.id);
+  notify(s,`Removed ${PEOPLE[a.id].name}.`);
+  break;
  case 'mapView':s.mapView=a.value;break;
  case 'toggle':s.notif=!s.notif;notify(s,'Prototype nudge preference updated.');break;
  case 'logout':return fresh();
