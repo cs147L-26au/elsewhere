@@ -184,29 +184,26 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,State>{
  periodSelector(){const s=this.state;return <Segments<Frequency> items={FREQUENCIES.map(k=>({value:k,label:FREQ[k].label}))} value={s.budget.freq} onChange={value=>this.send({type:'frequency',value})}/>;}
  budgetCategories(){const {sp}=budgetCalc(this.state);return <Col gap={8} style={{marginTop:8}}>{([['Food & Drinks',sp.food],['Activities',sp.act],['Other',sp.other]] as const).map(([label,n])=><Row key={label} style={{justifyContent:'space-between'}}><T size={14} line={18} weight="bold">{label}</T><T size={14} line={18} weight="bold" color={C.mute} style={{fontVariant:['tabular-nums']}}>{money(n)}</T></Row>)}</Col>;}
  /** NEW budget screen: one $ / $$ / $$$ / $$$$ slider per category. */
- renderBudget(){const s=this.state,B=budgetCalc(s);return <>
-  <Brand/>
-  <Heading title="Your Budget" sub="Set your comfort zone for the things you love. We'll help you find experiences that fit."/>
-  <Card style={{gap:10}}>
-   {this.periodSelector()}<T weight="bold">{money(B.amt)} {FREQ[B.f].per}</T>{this.budgetSummary()}
-   <Button onPress={this.action('editBudget')}>Edit Budget</Button>
-  </Card>
-  <Row style={{justifyContent:'space-between'}}><H2 size={16}>Spending Preferences</H2><T size={13} line={18} color={C.mute}>Per person</T></Row>
-  <Col gap={12}>{BUDGET_CATEGORIES.map(({key,title,sub,icon})=>{const tier=s.budgetPrefs[key];return <Card key={key} style={{gap:12,padding:16}}>
-   <Row><BubbleIcon icon={icon}/><Col gap={0} style={{flex:1}}><T size={16} line={21} weight="bold">{title}</T><T size={13} line={18} color={C.mute}>{sub}</T></Col><Badge style={{paddingHorizontal:12,paddingVertical:6}}>{PRICE_LABELS[tier-1]}</Badge></Row>
-   <TierSlider value={tier} labels={PRICE_LABELS} label={`${title} spending`} onChange={v=>this.send({type:'budgetTier',category:key,value:v as BudgetTier})}/>
-   <T size={13} line={18} color={C.mute}>{PRICE_DESCRIPTIONS[tier-1]}</T>
-  </Card>})}</Col>
-  <Row gap={10} style={{backgroundColor:C.sage,borderRadius:16,padding:12}}><Icon name="heart" size={16} color={C.nav}/><T size={13} line={18} color={C.nav} style={{flex:1}}>Your preferences help us recommend places that match your interests and spending comfort.</T></Row>
- </>;}
+ renderBudget(){const s=this.state;return <>
+    <Brand/>
+    <Heading title="Your Budget" sub="Set your comfort zone for the things you love. We'll help you find experiences that fit."/>
+    <View style={{height:1,backgroundColor:C.line}}/>
+    <Row style={{justifyContent:'space-between'}}><H2 size={16}>Spending Preferences</H2><T size={13} line={18} color={C.mute}>Per person</T></Row>
+    <Col gap={12}>{BUDGET_CATEGORIES.map(({key,title,sub,icon})=>{const tier=s.budgetPrefs[key];return <Card key={key} style={{gap:12,padding:16}}>
+     <Row><BubbleIcon icon={icon}/><Col gap={0} style={{flex:1}}><T size={16} line={21} weight="bold">{title}</T><T size={13} line={18} color={C.mute}>{sub}</T></Col><Badge style={{paddingHorizontal:12,paddingVertical:6}}>{PRICE_LABELS[tier-1]}</Badge></Row>
+     <TierSlider value={tier} labels={PRICE_LABELS} label={`${title} spending`} onChange={v=>this.send({type:'budgetTier',category:key,value:v as BudgetTier})}/>
+     <T size={13} line={18} color={C.mute}>{PRICE_DESCRIPTIONS[tier-1]}</T>
+    </Card>})}</Col>
+    <Row gap={10} style={{backgroundColor:C.sage,borderRadius:16,padding:12}}><Icon name="heart" size={16} color={C.nav}/><T size={13} line={18} color={C.nav} style={{flex:1}}>Your preferences help us recommend places that match your interests and spending comfort.</T></Row>
+   </>;}
  /** OLD donut screen, renamed. Still used by 'budgetDone'. */
- renderBudgetOverview(done=false){const s=this.state,B=budgetCalc(s),f=FREQ[B.f];return <>
-  <Brand right={done?this.closeButton():undefined}/>
-  <Heading title={done?'Budget updated':'Budget overview'} sub={done?`Your ${f.label.toLowerCase()} budget is set to ${money(B.amt)}. ${B.rem>=0?`You still have ${money(B.rem)} left for ${f.period}.`:`You're ${money(-B.rem)} over for ${f.period}.`}`:`Track your ${f.label.toLowerCase()} spending with a clear view of what’s left.`}/>
-  {!done?this.periodSelector():null}
-  <Card style={{gap:8}}><Row><BubbleIcon icon={done?'check':'wallet'}/><Col gap={0}><T size={16} line={21} weight="bold">{done?'Budget saved':f.title}</T><T size={13} line={18} color={C.mute}>{done&&s.lastSave!==null&&s.lastSave!==B.amt?`Was ${money(s.lastSave)}, now `:''}{money(B.amt)} {f.per}</T></Col></Row>{this.budgetSummary()}{this.budgetCategories()}</Card>
-  {done?<Col gap={4}><Button onPress={this.action('budget')}>Done</Button><Button ghost onPress={this.home}>Home</Button></Col>:<Button onPress={this.action('editBudget')}>Edit Budget</Button>}
- </>;}
+//  renderBudgetOverview(done=false){const s=this.state,B=budgetCalc(s),f=FREQ[B.f];return <>
+//   <Brand right={done?this.closeButton():undefined}/>
+//   <Heading title={done?'Budget updated':'Budget overview'} sub={done?`Your ${f.label.toLowerCase()} budget is set to ${money(B.amt)}. ${B.rem>=0?`You still have ${money(B.rem)} left for ${f.period}.`:`You're ${money(-B.rem)} over for ${f.period}.`}`:`Track your ${f.label.toLowerCase()} spending with a clear view of what’s left.`}/>
+//   {!done?this.periodSelector():null}
+//   <Card style={{gap:8}}><Row><BubbleIcon icon={done?'check':'wallet'}/><Col gap={0}><T size={16} line={21} weight="bold">{done?'Budget saved':f.title}</T><T size={13} line={18} color={C.mute}>{done&&s.lastSave!==null&&s.lastSave!==B.amt?`Was ${money(s.lastSave)}, now `:''}{money(B.amt)} {f.per}</T></Col></Row>{this.budgetSummary()}{this.budgetCategories()}</Card>
+//   {done?<Col gap={4}><Button onPress={this.action('budget')}>Done</Button><Button ghost onPress={this.home}>Home</Button></Col>:<Button onPress={this.action('editBudget')}>Edit Budget</Button>}
+//  </>;}
  budgetSummary(){
   const B=budgetCalc(this.state);
   return <Col gap={8}><Ring rem={B.rem} total={B.amt}/>
