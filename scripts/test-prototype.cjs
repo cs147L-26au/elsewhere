@@ -17,8 +17,8 @@ const M=readModule('model'),B=readModule('balanced');
 let passed=0;
 function test(name,fn){fn();passed++;console.log('PASS '+name);}
 function steps(s,...actions){return actions.reduce(M.reduce,s);}
-function solo(id='matcha'){return steps(M.fresh(),{type:'home'},{type:'place',id},{type:'plan'},{type:'mode',value:'solo'},{type:'hangContinue'});}
-function finding(id='golf',circle='close'){return steps(M.fresh(),{type:'home'},{type:'place',id},{type:'plan'},{type:'hangContinue'},{type:'hangCircle',id:circle},{type:'findMatch'});}
+function solo(id='matcha'){return steps(M.fresh(),{type:'home'},{type:'place',id},{type:'plan'},{type:'mode',value:'solo'},{type:'hangContinue'},{type:'saveAvailability'});}
+function finding(id='golf',circle='close'){return steps(M.fresh(),{type:'home'},{type:'place',id},{type:'plan'},{type:'hangContinue'},{type:'saveAvailability'},{type:'hangCircle',id:circle},{type:'findMatch'});}
 test('original demo fixtures and defaults',()=>{const s=M.fresh();assert.equal(M.PLACE_IDS.length,5);assert.equal(Object.keys(M.PEOPLE).length,8);assert.equal(s.screen,'login');assert.equal(s.budget.freq,'weekly');assert.equal(M.visitStats(s).places,3);assert.equal(s.visits.length,6);assert.deepEqual(M.circle(s,'close').members,['jake','lynn']);});
 test('separate fresh sessions and immutable reducer',()=>{const a=M.fresh(),copy=JSON.stringify(a),b=M.reduce(a,{type:'interest',value:'Art'});assert.equal(JSON.stringify(a),copy);assert.deepEqual(b.interests,['Art']);assert.deepEqual(M.fresh().interests,[]);});
 test('login validation and cleared password',()=>{let s=M.reduce(M.fresh(),{type:'login'});assert.equal(s.screen,'login');assert.ok(s.loginErr);s=steps(s,{type:'input',field:'email',value:'romina@example.com'},{type:'login'});assert.equal(s.loginErr,'Enter your password.');s=steps(s,{type:'input',field:'pw',value:'demo-only'},{type:'login'});assert.equal(s.screen,'interests');assert.equal(s.pw,'');assert.equal(M.displayName(s),'Romina');});
@@ -33,22 +33,56 @@ test('recommendations use the original interest tags',()=>{let s=steps(M.fresh()
 test('search, price and walking filters compose and reset',()=>{let s=steps(M.fresh(),{type:'price',value:'Free'});assert.deepEqual(M.visiblePlaces(s),['gallery']);s=M.reduce(s,{type:'walk',value:10});assert.deepEqual(M.visiblePlaces(s),[]);s=steps(s,{type:'clearFilters'},{type:'input',field:'mapQ',value:'book'});assert.deepEqual(M.visiblePlaces(s),['bookstore']);s=M.reduce(s,{type:'clearFilters'});assert.equal(M.visiblePlaces(s).length,5);});
 test('filter sheet closes before navigating back',()=>{let s=steps(M.fresh(),{type:'home'},{type:'toMap'},{type:'filters'},{type:'back'});assert.equal(s.sheet,null);assert.equal(s.screen,'discover');});
 test('detail tab context is retained',()=>{let s=steps(M.fresh(),{type:'home'},{type:'place',id:'gallery'});assert.equal(M.activeTab(s),'home');s=steps(s,{type:'tab',screen:'discover'},{type:'place',id:'matcha'});assert.equal(M.activeTab(s),'discover');});
-test('solo confirmation creates one visit and one plan',()=>{const s=solo();assert.equal(s.screen,'confirmed');assert.equal(s.visits.length,7);assert.equal(s.plans.length,1);assert.equal(s.plans[0].p,'matcha');assert.equal(s.budget.spent.daily.food,13);assert.equal(s.budget.spent.weekly.food,23);assert.equal(s.budget.spent.monthly.food,68);});
+test('solo confirmation saves the selected slot and planned cost',()=>{
+ const s=solo(),plan=s.plans[0];
+ assert.equal(s.screen,'confirmed');assert.equal(s.visits.length,6);
+ assert.equal(s.plans.length,1);assert.equal(plan.p,'matcha');assert.equal(plan.amount,8);
+ assert.equal(Date.parse(plan.endAt)-Date.parse(plan.startAt),60*60*1000);
+ assert.equal(s.budget.spent.weekly.food,15);
+});
 test('repeated solo confirmation does not double count',()=>{const s=solo(),next=steps(s,{type:'hangContinue'},{type:'goSolo'},{type:'confirmMeetup'});assert.equal(next.visits.length,s.visits.length);assert.equal(next.plans.length,1);});
-test('a free plan adds no spending',()=>{let s=solo('gallery');assert.equal(M.budgetCalc(s).spent,25);assert.equal(s.visits.length,7);});
-test('friend matching is limited to the selected circle',()=>{let s=M.reduce(finding(),{type:'finishMatch'});assert.equal(s.screen,'match');assert.equal(s.matchWith,'jake');assert.equal(s.matching,false);s=M.reduce(s,{type:'confirmMeetup'});assert.equal(s.screen,'meetup');assert.equal(s.plans[0].w,'jake');assert.equal(s.visits.length,7);});
-test('friend confirmation is protected from duplicate taps',()=>{let s=steps(finding(),{type:'finishMatch'},{type:'confirmMeetup'},{type:'confirmMeetup'});assert.equal(s.plans.length,1);assert.equal(s.visits.length,7);});
+test('a free plan adds no spending',()=>{let s=solo('gallery');assert.equal(M.budgetCalc(s).spent,25);assert.equal(s.visits.length,6);});
+test('friend matching is limited to the selected circle',()=>{let s=M.reduce(finding(),{type:'finishMatch'});assert.equal(s.screen,'match');assert.equal(s.matchWith,'jake');assert.equal(s.matching,false);s=M.reduce(s,{type:'confirmMeetup'});assert.equal(s.screen,'meetup');assert.equal(s.plans[0].w,'jake');assert.equal(s.visits.length,6);});
+test('friend confirmation is protected from duplicate taps',()=>{let s=steps(finding(),{type:'finishMatch'},{type:'confirmMeetup'},{type:'confirmMeetup'});assert.equal(s.plans.length,1);assert.equal(s.visits.length,6);});
 test('no match and empty circle follow original fallback',()=>{let s=steps(finding('bookstore'),{type:'finishMatch'});assert.equal(s.screen,'noMatch');assert.equal(s.matchWith,null);s=M.reduce(s,{type:'goSolo'});assert.equal(s.screen,'confirmed');assert.equal(s.plans.length,1);s=M.reduce(finding('golf','acq'),{type:'finishMatch'});assert.equal(s.screen,'noMatch');});
 test('cancelled matching ignores its delayed callback',()=>{let s=steps(finding(),{type:'back'});assert.equal(s.screen,'hangCircles');assert.equal(s.matching,false);s=M.reduce(s,{type:'finishMatch'});assert.equal(s.screen,'hangCircles');assert.equal(s.matchWith,null);});
 test('choose another circle after no match',()=>{let s=steps(finding('bookstore'),{type:'finishMatch'},{type:'otherCircle'},{type:'hangCircle',id:'friends'},{type:'findMatch'},{type:'finishMatch'});assert.equal(s.matchWith,'tom');});
 test('default remaining amount is period-specific',()=>{let s=M.fresh();assert.equal(M.budgetCalc(s).rem,25);s=M.reduce(s,{type:'frequency',value:'daily'});assert.equal(M.budgetCalc(s).rem,5);s=M.reduce(s,{type:'frequency',value:'monthly'});assert.equal(M.budgetCalc(s).rem,100);});
 test('budget edits preserve independent periods',()=>{let s=steps(M.fresh(),{type:'budget'},{type:'editBudget'},{type:'preset',value:75},{type:'saveBudget'});assert.equal(s.screen,'budgetDone');assert.equal(s.budget.amt.weekly,75);assert.equal(s.budget.amt.daily,10);assert.equal(s.budget.amt.monthly,200);assert.equal(s.lastSave,50);});
 test('budget edit cancel does not overwrite saved budget',()=>{let s=steps(M.fresh(),{type:'budget'},{type:'editBudget'},{type:'preset',value:75},{type:'back'});assert.equal(s.budget.amt.weekly,50);assert.equal(s.screen,'budget');});
-test('budget custom values validate before save',()=>{let s=steps(M.fresh(),{type:'editBudget'},{type:'saveBudget'});assert.equal(s.budErr,true);s=steps(s,{type:'custom'},{type:'input',field:'customText',value:'-4'},{type:'saveBudget'});assert.equal(s.budErr,true);s=steps(s,{type:'input',field:'customText',value:'22.50'},{type:'saveBudget'});assert.equal(s.budget.amt.weekly,22.5);});
-test('budget stepper is bounded and frequency resets draft',()=>{let s=steps(M.fresh(),{type:'editBudget'},{type:'preset',value:5},{type:'step',value:-5});assert.equal(s.draft,5);s=M.reduce(s,{type:'frequency',value:'daily'});assert.equal(s.draft,null);assert.equal(s.customText,'');});
+test('dollar limits accept zero, decimals and reject invalid input',()=>{
+ let s=steps(M.fresh(),{type:'editBudget'},{type:'custom'},{type:'input',field:'customText',value:'-4'},{type:'saveBudget'});
+ assert.equal(s.budErr,true);
+ s=steps(s,{type:'input',field:'customText',value:'22.50'},{type:'saveBudget'});assert.equal(s.budget.amt.weekly,22.5);
+ s=steps(s,{type:'editBudget'},{type:'frequency',value:'daily'});assert.equal(s.draft,10);assert.equal(s.customText,'10');
+ s=steps(s,{type:'preset',value:0},{type:'saveBudget'});assert.equal(s.budget.amt.daily,0);
+});
 test('circle edit save keeps membership exclusive',()=>{let s=steps(M.fresh(),{type:'editCircle',id:'close'},{type:'circleMember',id:'tom'},{type:'saveCircle'});assert.equal(s.screen,'circlesDone');assert.ok(M.circle(s,'close').members.includes('tom'));assert.ok(!M.circle(s,'friends').members.includes('tom'));assert.equal(M.circleOf(s,'tom'),'Close Friends');});
 test('circle editing supports cancel',()=>{let s=steps(M.fresh(),{type:'circles'},{type:'editCircle',id:'close'},{type:'circleMember',id:'tom'},{type:'back'});assert.deepEqual(M.circle(s,'close').members,['jake','lynn']);assert.ok(M.circle(s,'friends').members.includes('tom'));});
-test('calendar plans have real dates and are marked added only after Google confirms',()=>{let s=solo();assert.ok(Number.isFinite(Date.parse(s.plans[0].startAt)));assert.ok(Number.isFinite(Date.parse(s.plans[0].endAt)));assert.ok(Date.parse(s.plans[0].endAt)>Date.parse(s.plans[0].startAt));assert.equal(s.plans[0].cal,false);s=M.reduce(s,{type:'calendarAdded',value:0});assert.equal(s.plans[0].cal,true);assert.match(s.toast,/Google Calendar/);assert.equal(s.plans.length,1);});
+test('manual availability saves without calendar sign-in',()=>{
+ let s=steps(M.fresh(),{type:'tab',screen:'profile'},{type:'editAvailability'},{type:'availabilityInput',field:'date',value:'2020-02-30'},{type:'saveAvailability'});
+ assert.equal(s.screen,'availability');assert.match(s.availabilityError,/future/);
+ s=steps(s,{type:'back'},{type:'editAvailability'},{type:'availabilityMinutes',value:90},{type:'saveAvailability'});
+ assert.equal(s.screen,'profile');assert.equal(s.availability.minutes,90);
+});
+test('planned spending allows zero and prevents overlapping outings',()=>{
+ let s=steps(M.fresh(),{type:'place',id:'matcha'},{type:'plan'},{type:'mode',value:'solo'},{type:'hangContinue'},{type:'input',field:'visitSpend',value:'0'},{type:'saveAvailability'});
+ assert.equal(s.plans[0].amount,0);
+ s=steps(s,{type:'plan'},{type:'mode',value:'solo'},{type:'hangContinue'},{type:'saveAvailability'});
+ assert.equal(s.plans.length,1);assert.match(s.availabilityError,/overlaps/);
+});
+test('circle preview and saved rosters agree, and removal clears memberships',()=>{
+ let s=steps(M.fresh(),{type:'editCircle',id:'close'},{type:'circleMember',id:'tom'});
+ const preview=M.previewCircles(s);
+ assert.deepEqual(preview[0].members,['jake','lynn','tom']);assert.deepEqual(preview[1].members,['sarah']);
+ s=steps(s,{type:'saveCircle'});assert.deepEqual(s.circles,preview);
+ s=steps(s,{type:'removeFriend',id:'tom'});assert.equal(s.friends.includes('tom'),false);assert.ok(s.circles.every(c=>!c.members.includes('tom')));
+});
+test('dollar price cap keeps free outings and clears cleanly',()=>{
+ let s=steps(M.fresh(),{type:'maxPrice',value:0});
+ assert.deepEqual(M.visiblePlaces(s),['gallery']);
+ s=steps(s,{type:'clearFilters'});assert.equal(s.filter.maxPrice,undefined);
+});
 test('profile map toggle and settings are local',()=>{let s=steps(M.fresh(),{type:'mapView',value:'list'},{type:'toggle',field:'notif'});assert.equal(s.mapView,'list');assert.equal(s.notif,false);assert.match(s.toast,/Prototype/);});
 test('logout resets mock session without leaving credentials',()=>{let s=steps(solo(),{type:'input',field:'pw',value:'unused'},{type:'logout'});assert.deepEqual(s,M.fresh());});
 test('balanced headings preserve text before measurements exist',()=>{assert.equal(B.balancedLines('One two three',[],330),'One two three');});
