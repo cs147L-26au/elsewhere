@@ -89,9 +89,10 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,State>{
   <Col gap={10}>{ranked(s).slice(0,3).map(k=>{const p=PLACES[k];return <Card key={k} onPress={()=>this.openPlace(k)} label={`View ${p.name}`}><Row><Picture id={p.thumb} height={76} style={{width:78}}/><Col gap={6} style={{flex:1}}><T serif size={20} line={26}>{p.name}</T><T size={12} line={17} color={C.mute}>~{p.mins} min walk · {this.priceLabel(k)}</T>{this.accessLabel(k)}<T size={11} line={14} weight="bold" color={C.plum}>{reason(s,k)}</T></Col></Row></Card>})}</Col>
  </>;}
  renderDiscover(){const s=this.state,vis=visiblePlaces(s),nf=Number(s.filter.maxPrice!==undefined)+(s.filter.walk<15?1:0),{c}=visitStats(s),rk=ranked(s),gk=rk.find(k=>!c[k])||rk[0],g=PLACES[gk];return <>
-  <Brand right={<View><Round icon="sliders-horizontal" iconSize={16} label="Filters" onPress={this.action('filters')}/>{nf?<View pointerEvents="none" style={{position:'absolute',top:-4,right:-4,width:16,height:16,borderRadius:8,backgroundColor:C.plum,alignItems:'center',justifyContent:'center'}}><T size={10} line={16} weight="bold" color="#fff">{nf}</T></View>:null}</View>}/>
+  <Brand/>
   <Heading title="Discover" sub="Browse places nearby. Tap one to see details."/>
   <Field search icon="search" value={s.mapQ} onChangeText={this.input('mapQ')} placeholder="Search for places…" accessibilityLabel="Search for places" autoCorrect={false}/>
+  <Button icon="sliders-horizontal" onPress={this.action('filters')} style={{minHeight:50}} label={nf?`Filters, ${nf} active`:'Filters'}>{nf?`Filters (${nf})`:'Filters'}</Button>
   {!s.mapQ&&!nf?<><T size={12} line={17} weight="bold" color={C.mute} style={{marginBottom:-4}}>Picked for you · {reason(s,gk).replace('Because you like','you like')}</T><Card onPress={()=>this.openPlace(gk)} label={`View ${g.name}`} style={{gap:6}}><Picture id={g.big} height={100}/><Row style={{justifyContent:'space-between'}}><T serif size={23} line={30}>{g.name}</T>{!c[gk]?<Badge>New to you</Badge>:null}</Row><T color={C.mute}>{g.tag} ~{g.mins} min walk · {this.priceLabel(gk)}</T>{this.accessLabel(gk)}</Card></>:null}
   <H2 size={16}>Nearby</H2>
   {vis.length?<Col gap={10}>{Array.from({length:Math.ceil(vis.length/2)},(_,i)=><Row key={i} gap={10} style={{alignItems:'stretch'}}>{vis.slice(i*2,i*2+2).map(k=>{const p=PLACES[k];return <Card key={k} onPress={()=>this.openPlace(k)} label={`View ${p.name}`} style={{padding:10,borderRadius:16,flex:1,gap:6}}><Picture id={p.card||p.thumb} height={72} radius={10}/><T size={14} line={18}>{p.name}</T><Row gap={4}><Icon name="clock" size={12} color={C.mute}/><T size={11} line={14} color={C.mute}>~{p.mins} min walk · {this.priceLabel(k)}</T></Row>{this.accessLabel(k)}<T size={11} line={14} weight="bold" color={c[k]?C.nav:C.plum}>{c[k]?'Been '+c[k]+'×':'New to you'}</T></Card>})}{i===Math.floor(vis.length/2)&&vis.length%2?<View style={{flex:1}}/>:null}</Row>)}</Col>:<Card style={{padding:20,alignItems:'center',gap:4}}><T color={C.mute} style={{textAlign:'center'}}>Nothing nearby matches.</T><Link onPress={this.action('clearFilters')} size={14}>Clear search and filters</Link></Card>}
@@ -148,26 +149,26 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,State>{
   </Card><Button onPress={this.action('hangContinue')}>Continue</Button>
  </>;}
  renderHangCircles(){const s=this.state;return <>
-  <Brand right={this.backButton()}/><Heading title="Who are you open to seeing?" sub="Only friends in selected circles can match with you for this event."/>
-  <Card style={{gap:12}}>{s.circles.map(c=>{const on=s.hangCircle===c.id,names=c.members.map(k=>PEOPLE[k].name),subtitle=names.length>3?names[0]+' + '+(names.length-1)+' more':names.join(', ')||'No one yet';return <Tap key={c.id} selected={on} onPress={()=>this.send({type:'hangCircle',id:c.id})} style={{height:67,borderRadius:16,borderWidth:1,borderColor:on?C.pink:C.line,backgroundColor:on?C.blush:C.card,paddingVertical:10,paddingHorizontal:12,flexDirection:'row',alignItems:'center',gap:12}}><View style={{width:74}}>{c.members.length?<AvatarStack members={c.members.slice(0,3)} size={30}/>:<BubbleIcon icon="users" size={30} iconSize={14} bg={c.bg}/>}</View><Col gap={0} style={{flex:1,minWidth:0}}><T size={16} line={21} weight="bold">{c.name}</T><T size={13} line={18} color={C.mute}>{subtitle}</T></Col><Check on={on}/></Tap>})}</Card>
+  <Brand right={this.backButton()}/><Heading title="Who are you open to seeing?" sub="Choose one or more circles to match with for this visit."/>
+  <Card style={{gap:12}}>{s.circles.map(c=>{const on=s.hangCircles.includes(c.id),names=c.members.map(k=>PEOPLE[k].name),subtitle=names.length>3?names[0]+' + '+(names.length-1)+' more':names.join(', ')||'No one yet';return <Tap key={c.id} role="checkbox" selected={on} label={c.name} onPress={()=>this.send({type:'hangCircle',id:c.id})} style={{height:67,borderRadius:16,borderWidth:1,borderColor:on?C.pink:C.line,backgroundColor:on?C.blush:C.card,paddingVertical:10,paddingHorizontal:12,flexDirection:'row',alignItems:'center',gap:12}}><View style={{width:74}}>{c.members.length?<AvatarStack members={c.members.slice(0,3)} size={30}/>:<BubbleIcon icon="users" size={30} iconSize={14} bg={c.bg}/>}</View><Col gap={0} style={{flex:1,minWidth:0}}><T size={16} line={21} weight="bold">{c.name}</T><T size={13} line={18} color={C.mute}>{subtitle}</T></Col><Check on={on}/></Tap>})}</Card>
   {this.privacyNote('Your interest stays private until mutual.')}
-  <Button onPress={this.action('findMatch')}>Find a match</Button>
+  {s.hangCircles.length?<Button onPress={this.action('findMatch')}>Find a match</Button>:<T size={13} color={C.mute}>Select at least one circle to find a match.</T>}
  </>;}
  privacyNote(text:string){return <Row gap={10} style={{backgroundColor:C.sage,borderRadius:16,padding:12}}><Icon name="lock" size={16} color={C.nav}/><T size={13} line={18} color={C.nav} style={{flex:1}}>{text}</T></Row>;}
- renderMatch(){const s=this.state,p=PLACES[s.place];if(s.matching||!s.matchWith)return <><Heading title="Checking your circle…"/><T color={C.mute} style={{textAlign:'center'}}>Looking for someone who also wants to try {p.name}.</T><Row gap={6}>{[0,1,2].map(i=><View key={i} style={{width:8,height:8,borderRadius:4,backgroundColor:C.pink,opacity:1-i*.25}}/>)}</Row></>;
- const f=PEOPLE[s.matchWith],c=circle(s,s.hangCircle);return <>
+ renderMatch(){const s=this.state,p=PLACES[s.place];if(s.matching||!s.matchWith)return <><Heading title="Checking selected circles…"/><T color={C.mute} style={{textAlign:'center'}}>Looking for someone who also wants to try {p.name}.</T><Row gap={6}>{[0,1,2].map(i=><View key={i} style={{width:8,height:8,borderRadius:4,backgroundColor:C.pink,opacity:1-i*.25}}/>)}</Row></>;
+ const f=PEOPLE[s.matchWith],circleName=circleOf(s,s.matchWith);return <>
   <Brand right={this.closeButton()}/><Heading title="It's a match!" size={32} sub={`You and ${f.name} both want to try ${p.name}.`}/>
-  <Row gap={26}><Col gap={4} style={{alignItems:'center'}}><Avatar id="you" size={60}/><T size={12} line={16} weight="bold" color={C.ink2}>You</T></Col><View style={{marginTop:-18}}><Icon name="heart" size={20} color={C.plum}/></View><Col gap={4} style={{alignItems:'center'}}><Avatar id={s.matchWith} size={60}/><T size={12} line={16} weight="bold" color={C.ink2}>{f.name}</T></Col><Badge icon="users" style={{marginTop:-18,alignSelf:'center'}}>{c.name}</Badge></Row>
+  <Row gap={26}><Col gap={4} style={{alignItems:'center'}}><Avatar id="you" size={60}/><T size={12} line={16} weight="bold" color={C.ink2}>You</T></Col><View style={{marginTop:-18}}><Icon name="heart" size={20} color={C.plum}/></View><Col gap={4} style={{alignItems:'center'}}><Avatar id={s.matchWith} size={60}/><T size={12} line={16} weight="bold" color={C.ink2}>{f.name}</T></Col><Badge icon="users" style={{marginTop:-18,alignSelf:'center'}}>{circleName}</Badge></Row>
   {this.placeSummary()}<Col gap={4}><Button onPress={this.action('confirmMeetup')}>Confirm meetup</Button><Button ghost onPress={this.home}>Not now</Button></Col>
  </>;}
- renderNoMatch(){const s=this.state,p=PLACES[s.place],c=circle(s,s.hangCircle);return <>
-  <Brand right={this.closeButton()}/><Heading title="No one's free for this one" sub={c.members.length?`No one in ${c.name} wants to try ${p.name} right now.`:`There's no one in ${c.name} yet.`}/>
+ renderNoMatch(){const s=this.state,p=PLACES[s.place],selected=s.hangCircles.map(id=>circle(s,id));return <>
+  <Brand right={this.closeButton()}/><Heading title="No one's free for this one" sub={selected.some(c=>c.members.length)?`No one in your selected circles wants to try ${p.name} right now.`:'There are no friends in the selected circles yet.'}/>
   {this.placeSummary('unmatched')}{this.privacyNote('No one was told you were interested.')}
-  <Col gap={4}><Button onPress={this.action('goSolo')}>Go solo instead</Button><Button ghost onPress={this.action('otherCircle')}>Try another circle</Button><Button ghost icon="heart" onPress={this.action('notifyMe')}>Tell me if someone's in</Button></Col>
+  <Col gap={4}><Button onPress={this.action('goSolo')}>Go solo instead</Button><Button ghost onPress={this.action('otherCircle')}>Change selected circles</Button><Button ghost icon="heart" onPress={this.action('notifyMe')}>Tell me if someone's in</Button></Col>
  </>;}
- renderMeetup(){const s=this.state,k=s.matchWith;if(!k)return this.renderNoMatch();const f=PEOPLE[k],p=PLACES[s.place],c=circle(s,s.hangCircle);return <>
+ renderMeetup(){const s=this.state,k=s.matchWith;if(!k)return this.renderNoMatch();const f=PEOPLE[k],p=PLACES[s.place],circleName=circleOf(s,k);return <>
   <Brand right={this.closeButton()}/><Heading title="Meetup confirmed" sub={`A little serendipity. You’re meeting ${f.name} for ${p.name}.`}/>
-  {this.placeSummary()}<Row style={{backgroundColor:C.sage,borderRadius:16,paddingVertical:10,paddingHorizontal:12}}><Avatar id={k}/><Col gap={4} style={{alignItems:'flex-start'}}><Badge icon="users">{c.name}</Badge><T size={16} line={21} weight="bold">With {f.name} · confirmed</T></Col></Row>
+  {this.placeSummary()}<Row style={{backgroundColor:C.sage,borderRadius:16,paddingVertical:10,paddingHorizontal:12}}><Avatar id={k}/><Col gap={4} style={{alignItems:'flex-start'}}><Badge icon="users">{circleName}</Badge><T size={16} line={21} weight="bold">With {f.name} · confirmed</T></Col></Row>
   <Col gap={4}><Button onPress={()=>this.directions()}>Open directions</Button><Button ghost onPress={this.home}>Done</Button></Col>
  </>;}
  renderConfirmed(){
@@ -197,13 +198,13 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,State>{
     <Row gap={10} style={{backgroundColor:C.sage,borderRadius:16,padding:12}}><Icon name="heart" size={16} color={C.nav}/><T size={13} line={18} color={C.nav} style={{flex:1}}>Your preferences help us recommend places that match your interests and spending comfort.</T></Row>
    </>;}
  /** OLD donut screen, renamed. Still used by 'budgetDone'. */
-//  renderBudgetOverview(done=false){const s=this.state,B=budgetCalc(s),f=FREQ[B.f];return <>
-//   <Brand right={done?this.closeButton():undefined}/>
-//   <Heading title={done?'Budget updated':'Budget overview'} sub={done?`Your ${f.label.toLowerCase()} budget is set to ${money(B.amt)}. ${B.rem>=0?`You still have ${money(B.rem)} left for ${f.period}.`:`You're ${money(-B.rem)} over for ${f.period}.`}`:`Track your ${f.label.toLowerCase()} spending with a clear view of what’s left.`}/>
-//   {!done?this.periodSelector():null}
-//   <Card style={{gap:8}}><Row><BubbleIcon icon={done?'check':'wallet'}/><Col gap={0}><T size={16} line={21} weight="bold">{done?'Budget saved':f.title}</T><T size={13} line={18} color={C.mute}>{done&&s.lastSave!==null&&s.lastSave!==B.amt?`Was ${money(s.lastSave)}, now `:''}{money(B.amt)} {f.per}</T></Col></Row>{this.budgetSummary()}{this.budgetCategories()}</Card>
-//   {done?<Col gap={4}><Button onPress={this.action('budget')}>Done</Button><Button ghost onPress={this.home}>Home</Button></Col>:<Button onPress={this.action('editBudget')}>Edit Budget</Button>}
-//  </>;}
+ renderBudgetOverview(done=false){const s=this.state,B=budgetCalc(s),f=FREQ[B.f];return <>
+  <Brand right={done?this.closeButton():undefined}/>
+  <Heading title={done?'Budget updated':'Budget overview'} sub={done?`Your ${f.label.toLowerCase()} budget is set to ${money(B.amt)}. ${B.rem>=0?`You still have ${money(B.rem)} left for ${f.period}.`:`You're ${money(-B.rem)} over for ${f.period}.`}`:`Track your ${f.label.toLowerCase()} spending with a clear view of what’s left.`}/>
+  {!done?this.periodSelector():null}
+  <Card style={{gap:8}}><Row><BubbleIcon icon={done?'check':'wallet'}/><Col gap={0}><T size={16} line={21} weight="bold">{done?'Budget saved':f.title}</T><T size={13} line={18} color={C.mute}>{done&&s.lastSave!==null&&s.lastSave!==B.amt?`Was ${money(s.lastSave)}, now `:''}{money(B.amt)} {f.per}</T></Col></Row>{this.budgetSummary()}{this.budgetCategories()}</Card>
+  {done?<Col gap={4}><Button onPress={this.action('budget')}>Done</Button><Button ghost onPress={this.home}>Home</Button></Col>:<Button onPress={this.action('editBudget')}>Edit Budget</Button>}
+ </>;}
  budgetSummary(){
   const B=budgetCalc(this.state);
   return <Col gap={8}><Ring rem={B.rem} total={B.amt}/>
