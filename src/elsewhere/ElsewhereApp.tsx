@@ -62,7 +62,14 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,State &
   const url=`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(name+' near Stanford University')}&travelmode=${mode}`;
   void Linking.openURL(url).catch(()=>this.send({type:'toast',message:'Could not open directions.'}));
  };
- accessLabel=(id:PlaceId)=><T size={12} line={16} color={C.mute}>{id==='matcha'?'Step-free entrance · demo data':'Wheelchair access unknown'}</T>;
+ accessText=(id:PlaceId)=>id==='matcha'?'Step-free entrance · demo':'Wheelchair access unknown';
+ accessLabel=(id:PlaceId)=>{
+  const text=this.accessText(id);
+  return id==='matcha'
+   ? <T size={12} line={16} weight="bold" color={C.plum} accessibilityLabel={text}>♿ {text}</T>
+   : <T size={12} line={16} color={C.mute}>{text}</T>;
+ };
+ placeCardLabel=(id:PlaceId)=>`View ${PLACES[id].name}. ${this.accessText(id)}`;
  priceLabel=(id:PlaceId)=>COST[PLACES[id].price]===0?'Free':`Est. ${money(COST[PLACES[id].price])}`;
  renderLogin(){const s=this.state;return <>
   <Brand/>
@@ -99,16 +106,16 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,State &
   <Button onPress={this.action('toMap')}>Explore Nearby</Button>
   <Card onPress={()=>this.send({type:'tab',screen:'profile'})} style={{backgroundColor:C.sage,borderColor:C.sage}}><Row><BubbleIcon icon="map" color={C.plum} bg={C.card}/><Col gap={0} style={{flex:1}}><T size={15} line={20} weight="bold">Your map: {stats.places} places, {s.visits.length} visits</T><T size={12} line={17} color={C.mute}>See everywhere you've gone this month</T></Col><View style={{transform:[{rotate:'180deg'}]}}><Icon name="chevron-left" size={16} color={C.mute}/></View></Row></Card>
   <Row style={{justifyContent:'space-between'}}><H2>Quick picks for you</H2><Link onPress={this.action('editInterests')}>Edit interests</Link></Row>
-  <Col gap={10}>{ranked(s).slice(0,3).map(k=>{const p=PLACES[k];return <Card key={k} onPress={()=>this.openPlace(k)} label={`View ${p.name}`}><Row><Picture id={p.thumb} height={76} style={{width:78}}/><Col gap={6} style={{flex:1}}><T serif size={20} line={26}>{p.name}</T><T size={12} line={17} color={C.mute}>~{p.mins} min walk · {this.priceLabel(k)}</T>{this.accessLabel(k)}<T size={11} line={14} weight="bold" color={C.plum}>{reason(s,k)}</T></Col></Row></Card>})}</Col>
+  <Col gap={10}>{ranked(s).slice(0,3).map(k=>{const p=PLACES[k];return <Card key={k} onPress={()=>this.openPlace(k)} label={this.placeCardLabel(k)}><Row><Picture id={p.thumb} height={76} style={{width:78}}/><Col gap={6} style={{flex:1}}><T serif size={20} line={26}>{p.name}</T><T size={12} line={17} color={C.mute}>~{p.mins} min walk · {this.priceLabel(k)}</T>{this.accessLabel(k)}<T size={11} line={14} weight="bold" color={C.plum}>{reason(s,k)}</T></Col></Row></Card>})}</Col>
  </>;}
  renderDiscover(){const s=this.state,vis=visiblePlaces(s),nf=Number(s.filter.maxPrice!==undefined)+(s.filter.walk<15?1:0),{c}=visitStats(s),rk=ranked(s),gk=rk.find(k=>!c[k])||rk[0],g=PLACES[gk];return <>
   <Brand/>
   <Heading title="Discover" sub="Browse places nearby. Tap one to see details."/>
   <Field search icon="search" value={s.mapQ} onChangeText={this.input('mapQ')} placeholder="Search for places…" accessibilityLabel="Search for places" autoCorrect={false}/>
   <Button icon="sliders-horizontal" onPress={this.action('filters')} style={{minHeight:50}} label={nf?`Filters, ${nf} active`:'Filters'}>{nf?`Filters (${nf})`:'Filters'}</Button>
-  {!s.mapQ&&!nf?<><T size={12} line={17} weight="bold" color={C.mute} style={{marginBottom:-4}}>Picked for you · {reason(s,gk).replace('Because you like','you like')}</T><Card onPress={()=>this.openPlace(gk)} label={`View ${g.name}`} style={{gap:6}}><Picture id={g.big} height={100}/><Row style={{justifyContent:'space-between'}}><T serif size={23} line={30}>{g.name}</T>{!c[gk]?<Badge>New to you</Badge>:null}</Row><T color={C.mute}>{g.tag} ~{g.mins} min walk · {this.priceLabel(gk)}</T>{this.accessLabel(gk)}</Card></>:null}
+  {!s.mapQ&&!nf?<><T size={12} line={17} weight="bold" color={C.mute} style={{marginBottom:-4}}>Picked for you · {reason(s,gk).replace('Because you like','you like')}</T><Card onPress={()=>this.openPlace(gk)} label={this.placeCardLabel(gk)} style={{gap:6}}><Picture id={g.big} height={100}/><Row style={{justifyContent:'space-between'}}><T serif size={23} line={30}>{g.name}</T>{!c[gk]?<Badge>New to you</Badge>:null}</Row><T color={C.mute}>{g.tag} ~{g.mins} min walk · {this.priceLabel(gk)}</T>{this.accessLabel(gk)}</Card></>:null}
   <H2 size={16}>Nearby</H2>
-  {vis.length?<Col gap={10}>{Array.from({length:Math.ceil(vis.length/2)},(_,i)=><Row key={i} gap={10} style={{alignItems:'stretch'}}>{vis.slice(i*2,i*2+2).map(k=>{const p=PLACES[k];return <Card key={k} onPress={()=>this.openPlace(k)} label={`View ${p.name}`} style={{padding:10,borderRadius:16,flex:1,gap:6}}><Picture id={p.card||p.thumb} height={72} radius={10}/><T size={14} line={18}>{p.name}</T><Row gap={4}><Icon name="clock" size={12} color={C.mute}/><T size={11} line={14} color={C.mute}>~{p.mins} min walk · {this.priceLabel(k)}</T></Row>{this.accessLabel(k)}<T size={11} line={14} weight="bold" color={c[k]?C.nav:C.plum}>{c[k]?'Been '+c[k]+'×':'New to you'}</T></Card>})}{i===Math.floor(vis.length/2)&&vis.length%2?<View style={{flex:1}}/>:null}</Row>)}</Col>:<Card style={{padding:20,alignItems:'center',gap:4}}><T color={C.mute} style={{textAlign:'center'}}>Nothing nearby matches.</T><Link onPress={this.action('clearFilters')} size={14}>Clear search and filters</Link></Card>}
+  {vis.length?<Col gap={10}>{Array.from({length:Math.ceil(vis.length/2)},(_,i)=><Row key={i} gap={10} style={{alignItems:'stretch'}}>{vis.slice(i*2,i*2+2).map(k=>{const p=PLACES[k];return <Card key={k} onPress={()=>this.openPlace(k)} label={this.placeCardLabel(k)} style={{padding:10,borderRadius:16,flex:1,gap:6}}><Picture id={p.card||p.thumb} height={72} radius={10}/><T size={14} line={18}>{p.name}</T><Row gap={4}><Icon name="clock" size={12} color={C.mute}/><T size={11} line={14} color={C.mute}>~{p.mins} min walk · {this.priceLabel(k)}</T></Row>{this.accessLabel(k)}<T size={11} line={14} weight="bold" color={c[k]?C.nav:C.plum}>{c[k]?'Been '+c[k]+'×':'New to you'}</T></Card>})}{i===Math.floor(vis.length/2)&&vis.length%2?<View style={{flex:1}}/>:null}</Row>)}</Col>:<Card style={{padding:20,alignItems:'center',gap:4}}><T color={C.mute} style={{textAlign:'center'}}>Nothing nearby matches.</T><Link onPress={this.action('clearFilters')} size={14}>Clear search and filters</Link></Card>}
  </>;}
  renderExplore(){const s=this.state,p=PLACES[s.place],n=visitStats(s).c[s.place]||0,w=why(s,s.place);return <>
   <Brand right={this.backButton()}/><Picture id={p.big} height={170} radius={20} label={p.name}/>
