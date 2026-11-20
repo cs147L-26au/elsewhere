@@ -1,5 +1,5 @@
 import React from 'react';
-import {AccessibilityInfo, Alert, BackHandler, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, Share, StatusBar, View, type NativeEventSubscription, type ViewStyle} from 'react-native';
+import {AccessibilityInfo, Alert, BackHandler, Keyboard, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, Share, StatusBar, View, type NativeEventSubscription, type ViewStyle} from 'react-native';
 import {C} from './theme';
 import {Icon,type IconName} from './icons';
 import {Avatar,AvatarStack,Badge,Brand,BubbleIcon,Button,Card,Check,Chip,Col,ErrorMessage,Field,H2,Heading,Link,Picture,Ring,Round,Row,Segments,T,Tap,Toggle,TierSlider,DollarSlider} from './ui';
@@ -23,13 +23,26 @@ const BUDGET_CATEGORIES:{key:BudgetInterest;title:string;sub:string;icon:IconNam
  {key:'wellness',title:'Wellness',sub:'Self-care & relaxation',icon:'heart'},
 ];
 /** A native implementation of the 21 original demo screens. No HTML/WebView. */
-export default class ElsewhereApp extends React.Component<ElsewhereProps,State>{
- state:State=this.props.initialState??fresh();
+export default class ElsewhereApp extends React.Component<ElsewhereProps,State & {keyboardVisible:boolean}>{
+ state={...(this.props.initialState??fresh()),keyboardVisible:false};
  private backSubscription?:NativeEventSubscription;
+ private keyboardSubscriptions:NativeEventSubscription[]=[];
  private matchTimer?:ReturnType<typeof setTimeout>;
  private toastTimer?:ReturnType<typeof setTimeout>;
- componentDidMount(){this.backSubscription=BackHandler.addEventListener('hardwareBackPress',()=>{if(this.state.sheet||this.state.hist.length||this.state.matching){this.send({type:'back'});return true;}return false;});}
- componentWillUnmount(){this.backSubscription?.remove();clearTimeout(this.matchTimer);clearTimeout(this.toastTimer);}
+ componentDidMount(){
+  this.backSubscription=BackHandler.addEventListener('hardwareBackPress',()=>{if(this.state.sheet||this.state.hist.length||this.state.matching){this.send({type:'back'});return true;}return false;});
+  this.keyboardSubscriptions=[
+   Keyboard.addListener(Platform.OS==='ios'?'keyboardWillShow':'keyboardDidShow',()=>this.setState({keyboardVisible:true})),
+   Keyboard.addListener('keyboardDidHide',()=>this.setState({keyboardVisible:false})),
+  ];
+  if(Keyboard.isVisible())this.setState({keyboardVisible:true});
+ }
+ componentWillUnmount(){
+  this.backSubscription?.remove();
+  this.keyboardSubscriptions.forEach(subscription=>subscription.remove());
+  clearTimeout(this.matchTimer);
+  clearTimeout(this.toastTimer);
+ }
  componentDidUpdate(_previousProps:ElsewhereProps,previous:State){
   if(this.state.matching&&!previous.matching){clearTimeout(this.matchTimer);this.matchTimer=setTimeout(()=>this.send({type:'finishMatch'}),1400);}
   if(!this.state.matching&&previous.matching)clearTimeout(this.matchTimer);
@@ -290,7 +303,7 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,State>{
    <ScrollView key={s.screen} testID={`screen-${s.screen}`} style={{flex:1}} contentContainerStyle={{flexGrow:1,paddingTop:opt.top,paddingHorizontal:20,paddingBottom:20+(!tab&&s.screen!=='onFriends'?Math.max(0,bottom-17):0),gap:opt.gap,...(checking?{justifyContent:'center',alignItems:'center'}:{})}} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentInsetAdjustmentBehavior="never" automaticallyAdjustContentInsets={false}>
     {this.renderScreen()}
    </ScrollView>
-   {s.screen==='onFriends'?this.renderOnFriendsFooter():tab?<View testID="tab-bar" style={{height:57+Math.max(17,bottom),flexShrink:0,backgroundColor:C.sage2,flexDirection:'row',paddingTop:18,paddingHorizontal:10}}>{NAV.map(([id,icon,label])=><Tap key={id} role="tab" selected={id===tab} label={label} onPress={()=>this.send({type:'tab',screen:id})} style={{flex:1,height:39,alignItems:'center',gap:4}}><Icon name={icon} size={22} color={id===tab?C.plum:C.nav}/><T size={10} line={13} weight="bold" color={id===tab?C.plum:C.nav}>{label}</T></Tap>)}</View>:null}
+   {s.screen==='onFriends'?this.renderOnFriendsFooter():tab&&!s.keyboardVisible?<View testID="tab-bar" style={{height:57+Math.max(17,bottom),flexShrink:0,backgroundColor:C.sage2,flexDirection:'row',paddingTop:18,paddingHorizontal:10}}>{NAV.map(([id,icon,label])=><Tap key={id} role="tab" selected={id===tab} label={label} onPress={()=>this.send({type:'tab',screen:id})} style={{flex:1,height:39,alignItems:'center',gap:4}}><Icon name={icon} size={22} color={id===tab?C.plum:C.nav}/><T size={10} line={13} weight="bold" color={id===tab?C.plum:C.nav}>{label}</T></Tap>)}</View>:null}
    {this.renderSheet()}
    {s.toast?<View pointerEvents="none" accessibilityLiveRegion="polite" style={{position:'absolute',left:20,right:20,bottom:88+Math.max(0,bottom-17),borderRadius:14,paddingVertical:12,paddingHorizontal:14,backgroundColor:C.ink,flexDirection:'row',gap:8,alignItems:'center',zIndex:20}}><Icon name="check" size={16} color="#fff"/><T size={13} line={18} weight="semibold" color="#fff" style={{flex:1}}>{s.toast}</T></View>:null}
   </KeyboardAvoidingView>
