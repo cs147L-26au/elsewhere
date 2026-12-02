@@ -326,7 +326,7 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,Elsewhe
  };
  accessLabel=(id:PlaceId)=>{
   const text=this.accessText(id);
-  return <T size={12} line={16} weight="bold" color={C.plum} accessibilityLabel={text}>♿ {text}</T>;
+  return <T size={12} line={16} weight="bold" color={C.plum} accessibilityLabel={text}> {text}</T>;
  };
  placeCardLabel=(id:PlaceId)=>`View ${placeById(this.state,id).name}. ${this.accessText(id)}`;
  priceLabel=(id:PlaceId)=>{
