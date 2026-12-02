@@ -345,13 +345,11 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,Elsewhe
   if(next.screen==='interests'&&this.savedProfile)return {...state,...next,...this.savedProfile,screen:'home'};
   return {...state,...next};
  });
- renderLogin(){const s=this.state,savedProfile=this.savedProfile;return <>
+ renderLogin(){const s=this.state;return <>
   <Brand/>
   <Heading title="Good to see you again." sub="Make free time feel less routine." subSize={15} subLine={22}/>
   <Picture id="f8f428" height={144} radius={24} label="Friends out exploring"/>
   {!s.profileReady?<T color={C.mute}>Loading your preferences…</T>:<>
-  {savedProfile?<Button onPress={()=>this.setState({...savedProfile,screen:'home'})}>Continue with saved profile</Button>:null}
-  <T size={12} line={17} color={C.mute}>Demo sign-in. Use sample credentials.</T>
   <Card style={{borderRadius:24,padding:16,gap:8,marginBottom:16}}>
    <T size={12} line={17} weight="bold" color={C.mute}>Email</T>
    <Field icon="mail" value={s.email} onChangeText={this.input('email')} placeholder="you@example.com" keyboardType="email-address" autoCapitalize="none" autoCorrect={false} autoComplete="email" accessibilityLabel="Email" testID="email"/>
