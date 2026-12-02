@@ -30,7 +30,21 @@ test('adding an existing friend does not create duplicates',()=>{let s=steps(M.f
 test('interest editing uses a draft and supports cancel',()=>{let s=steps(M.fresh(),{type:'interest',value:'Art'},{type:'tab',screen:'profile'},{type:'editInterests'},{type:'draftInterest',value:'Food'},{type:'back'});assert.deepEqual(s.interests,['Art']);s=steps(s,{type:'editInterests'},{type:'draftInterest',value:'Food'},{type:'saveInterests'});assert.deepEqual(s.interests,['Art','Food']);assert.equal(s.screen,'profile');});
 test('cannot save an empty interest selection',()=>{let s=steps(M.fresh(),{type:'interest',value:'Art'},{type:'editInterests'},{type:'draftInterest',value:'Art'},{type:'saveInterests'});assert.equal(s.intErr,true);assert.deepEqual(s.interests,['Art']);});
 test('recommendations use the original interest tags',()=>{let s=steps(M.fresh(),{type:'interest',value:'Food'});assert.equal(M.ranked(s)[0],'matcha');assert.equal(M.reason(s,'matcha'),'Because you like Food');assert.deepEqual(new Set(M.ranked(s)),new Set(M.PLACE_IDS));});
-test('search, price and walking filters compose and reset',()=>{let s=steps(M.fresh(),{type:'price',value:'Free'});assert.deepEqual(M.visiblePlaces(s),['gallery']);s=M.reduce(s,{type:'walk',value:10});assert.deepEqual(M.visiblePlaces(s),[]);s=steps(s,{type:'clearFilters'},{type:'input',field:'mapQ',value:'book'});assert.deepEqual(M.visiblePlaces(s),['bookstore']);s=M.reduce(s,{type:'clearFilters'});assert.equal(M.visiblePlaces(s).length,5);});
+test('search, price and walking filters compose and reset',()=>{let s=steps(M.fresh(),{type:'price',value:'Free'});assert.deepEqual(M.visiblePlaces(s),['gallery','golf','cattown']);s=M.reduce(s,{type:'walk',value:10});assert.deepEqual(M.visiblePlaces(s),[]);s=steps(s,{type:'clearFilters'},{type:'input',field:'mapQ',value:'book'});assert.deepEqual(M.visiblePlaces(s),['bookstore']);s=M.reduce(s,{type:'clearFilters'});assert.equal(M.visiblePlaces(s).length,5);});
+test('calendar exports carry the confirmed slot and actual venue address',()=>{
+ const {googleCalendarUrl,calendarFile}=readModule('calendarExport');
+ const plan={...solo().plans[0],startAt:'2026-12-02T18:30:00.000Z',endAt:'2026-12-02T19:30:00.000Z',description:'Coffee, tea; or\na snack'};
+ const address=M.PLACES[plan.p].address;
+ const url=new URL(googleCalendarUrl(plan));
+ assert.equal(url.origin,'https://calendar.google.com');
+ assert.equal(url.searchParams.get('dates'),'20261202T183000Z/20261202T193000Z');
+ assert.equal(url.searchParams.get('location'),address);
+ const ics=calendarFile(plan,new Date('2026-12-01T00:00:00Z'));
+ assert.ok(ics.includes('DTSTART:20261202T183000Z\r\n'));
+ assert.ok(ics.includes('DTEND:20261202T193000Z\r\n'));
+ assert.ok(ics.includes('DESCRIPTION:Coffee\\, tea\\; or\\na snack\r\n'));
+ assert.ok(ics.includes('LOCATION:'+address.replaceAll(',','\\,')+'\r\n'));
+});
 test('filter sheet closes before navigating back',()=>{let s=steps(M.fresh(),{type:'home'},{type:'toMap'},{type:'filters'},{type:'back'});assert.equal(s.sheet,null);assert.equal(s.screen,'discover');});
 test('detail tab context is retained',()=>{let s=steps(M.fresh(),{type:'home'},{type:'place',id:'gallery'});assert.equal(M.activeTab(s),'home');s=steps(s,{type:'tab',screen:'discover'},{type:'place',id:'matcha'});assert.equal(M.activeTab(s),'discover');});
 test('solo confirmation saves the selected slot and planned cost',()=>{
@@ -80,7 +94,7 @@ test('circle preview and saved rosters agree, and removal clears memberships',()
 });
 test('dollar price cap keeps free outings and clears cleanly',()=>{
  let s=steps(M.fresh(),{type:'maxPrice',value:0});
- assert.deepEqual(M.visiblePlaces(s),['gallery']);
+ assert.deepEqual(M.visiblePlaces(s),['gallery','golf','cattown']);
  s=steps(s,{type:'clearFilters'});assert.equal(s.filter.maxPrice,undefined);
 });
 test('profile map toggle and settings are local',()=>{let s=steps(M.fresh(),{type:'mapView',value:'list'},{type:'toggle',field:'notif'});assert.equal(s.mapView,'list');assert.equal(s.notif,false);assert.match(s.toast,/Prototype/);});

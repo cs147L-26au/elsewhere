@@ -1,5 +1,5 @@
 import React from 'react';
-import {Image, Pressable, Text, TextInput, View, type ImageStyle, type LayoutChangeEvent, type NativeSyntheticEvent, type TextLayoutEvent, type StyleProp, type TextInputProps, type TextProps, type TextStyle, type ViewStyle,  PanResponder} from 'react-native';
+import {Image, Platform, Pressable, Text, TextInput, View, type ImageStyle, type LayoutChangeEvent, type NativeSyntheticEvent, type TextLayoutEvent, type StyleProp, type TextInputProps, type TextProps, type TextStyle, type ViewStyle, PanResponder} from 'react-native';
 import Svg, {Circle} from 'react-native-svg';
 import {C,F} from './theme';
 import {Icon,Logo,type IconName} from './icons';
@@ -26,7 +26,13 @@ export function Brand({right}: {right?:React.ReactNode}){return <Row style={{jus
 class BalancedTitle extends React.Component<{title:string;size:number;line:number},{width:number;measurements:number[]}> {
  state={width:0,measurements:[] as number[]};
  onLayout=(event:LayoutChangeEvent)=>{const width=event.nativeEvent.layout.width;if(Math.abs(width-this.state.width)>.5)this.setState({width});};
- onMeasure=(event:TextLayoutEvent)=>{const measurements=event.nativeEvent.lines.map(line=>line.width);if(measurements.join(',')!==this.state.measurements.join(','))this.setState({measurements});}; render(){const {title,size,line}=this.props,parts=candidates(title);const output=balancedLines(title,this.state.measurements,this.state.width);return <View onLayout={this.onLayout} style={{overflow:'hidden'}}>
+ onMeasure=(event:TextLayoutEvent)=>{const measurements=event.nativeEvent.lines.map(line=>line.width);if(measurements.join(',')!==this.state.measurements.join(','))this.setState({measurements});};
+ render(){
+  const {title,size,line}=this.props;
+  if(Platform.OS==='web')return <T testID="balanced-title" accessibilityRole="header" size={size} line={line} weight="semibold" color={C.plum} style={{letterSpacing:-.45}}>{title}</T>;
+  const parts=candidates(title);
+  const output=balancedLines(title,this.state.measurements,this.state.width);
+  return <View onLayout={this.onLayout} style={{overflow:'hidden'}}>
   <T accessibilityRole="header" size={size} line={line} weight="semibold" color={C.plum} textBreakStrategy="balanced" style={{letterSpacing:-.45}}>{output}</T>
   <View key={title+size+line} accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" pointerEvents="none" style={{position:'absolute',top:0,left:0,width:10000,opacity:0}}><T onTextLayout={this.onMeasure} size={size} line={line} weight="semibold" style={{letterSpacing:-.45}}>{parts.items.map(p=>p.text).join('\n')}</T></View>
  </View>;}
@@ -37,7 +43,7 @@ export function Button({children,onPress,ghost=false,icon,style,label}:UIChildre
  return <Tap label={label} onPress={onPress} style={[{height:ghost?36:50,borderRadius:ghost?0:16,backgroundColor:ghost?'transparent':C.pink,flexDirection:'row',alignItems:'center',justifyContent:'center',gap:ghost?6:8,flexShrink:0,width:'100%'},style]}>{icon?<Icon name={icon} size={16} color={ghost?C.mute:C.ink2}/>:null}<T size={ghost?15:16} line={ghost?20:21} weight="bold" color={ghost?C.mute:C.ink2} style={{textAlign:'center'}}>{children}</T></Tap>;
 }
 export function Link({children,onPress,size=13,style}:UIChildren&{onPress:()=>void;size?:number;style?:StyleProp<ViewStyle>}){return <Tap onPress={onPress} style={style}><T size={size} line={18} weight="bold" color={C.plum}>{children}</T></Tap>;}
-export function Picture({id,height,radius=12,style,label}: {id:string;height:number;radius?:number;style?:StyleProp<ImageStyle>;label?:string}){return <Image source={images[id]} resizeMode="cover" style={[{height,width:'100%',borderRadius:radius,backgroundColor:C.sand},style]} accessible={!!label} accessibilityLabel={label}/>;}
+export function Picture({id,height,radius=12,style,label}: {id:string;height:number;radius?:number;style?:StyleProp<ImageStyle>;label?:string}){return <Image source={images[id]??{uri:id}} resizeMode="cover" style={[{height,width:'100%',borderRadius:radius,backgroundColor:C.sand},style]} accessible={!!label} accessibilityLabel={label}/>;}
 export function Avatar({id,size=52,style}: {id:PersonId|'you';size?:number;style?:StyleProp<ImageStyle>}){
  const imageKey=id==='you'?'301ffc':PEOPLE[id]?.img;
  const frame={width:size,height:size,borderRadius:size/2,flexShrink:0};
@@ -103,16 +109,18 @@ function RangeSlider({value,onChange,label,min,max,valueText,captions}:SliderPro
   onPanResponderMove:e=>pick(e.nativeEvent.locationX),
  })).current;
  const xFor=(n:number)=>pad+((n-min)/(max-min))*Math.max(0,width-2*pad);
- return <View onLayout={e=>setWidth(e.nativeEvent.layout.width)} accessible accessibilityRole="adjustable" accessibilityLabel={label}
-   accessibilityValue={{min,max,now:value,text:valueText}}
-   accessibilityActions={[{name:'increment'},{name:'decrement'}]}
+ const web=Platform.OS==='web';
+ return <View onLayout={e=>setWidth(e.nativeEvent.layout.width)} accessible={!web} accessibilityRole={web?undefined:'adjustable'} accessibilityLabel={web?undefined:label}
+   accessibilityValue={web?undefined:{min,max,now:value,text:valueText}}
+   accessibilityActions={web?undefined:[{name:'increment'},{name:'decrement'}]}
    onAccessibilityAction={e=>{
     const next=value+(e.nativeEvent.actionName==='increment'?1:-1);
     if(next>=min&&next<=max)onChange(next);
    }} style={{gap:8}}>
-  <View {...pan.panHandlers} style={{height:44,justifyContent:'center'}}>
+  <View testID="range-track" {...(web?{}:pan.panHandlers)} style={{height:44,justifyContent:'center'}}>
    <View pointerEvents="none" style={{height:32,borderRadius:16,backgroundColor:C.sand}}/>
    <View pointerEvents="none" style={{position:'absolute',top:8,left:xFor(value)-thumb/2,width:thumb,height:thumb,borderRadius:thumb/2,backgroundColor:'#fff',borderWidth:1,borderColor:C.line,shadowColor:'#000',shadowOffset:{width:0,height:1},shadowOpacity:.15,shadowRadius:2,elevation:2}}/>
+   {web?<input className="elsewhere-slider" aria-label={label} aria-valuetext={valueText} type="range" min={min} max={max} value={value} onChange={event=>onChange(event.currentTarget.valueAsNumber)}/>:null}
   </View>
   <View pointerEvents="none" style={{height:18}}>
    {captions.map(c=><T key={c.value} size={12} line={18} weight={c.value===value?'bold':'regular'} color={c.value===value?C.plum:C.mute}

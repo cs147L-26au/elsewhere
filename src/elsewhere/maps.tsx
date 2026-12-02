@@ -3,7 +3,7 @@ import {Image, Linking, PanResponder, Pressable, View, type GestureResponderEven
 import Svg, {Polyline} from 'react-native-svg';
 import {C} from './theme';
 import {Row,T} from './ui';
-import {PLACES,visitStats,type PlaceId,type State} from './model';
+import {PLACES,PLACE_IDS,visitStats,type PlaceId,type State} from './model';
 
 type Coordinates = {latitude:number; longitude:number};
 type Point = {x:number; y:number};
@@ -15,14 +15,6 @@ const TILE_SIDE = 256;
 const MIN_ZOOM = 3;
 const MAX_ZOOM = 19;
 const CAMPUS = {latitude:37.4275,longitude:-122.1697};
-// These pins are illustrative positions for the prototype's venue data.
-const VENUES: Record<PlaceId,Coordinates> = {
- matcha:{latitude:37.4259,longitude:-122.1710},
- gallery:{latitude:37.4320,longitude:-122.1700},
- bookstore:{latitude:37.4249,longitude:-122.1690},
- cattown:{latitude:37.4295,longitude:-122.1653},
- golf:{latitude:37.4237,longitude:-122.1787},
-};
 const TILE_HEADERS = {'User-Agent':'Elsewhere-CS147L/1.0 (+https://elsewhere-cs147.vercel.app/)'};
 const clamp = (n:number,min:number,max:number) => Math.min(max,Math.max(min,n));
 const wrap = (n:number,p:number) => ((n % p) + p) % p;
@@ -116,12 +108,12 @@ function StreetMap({center,zoom,height,pins,trail=[]}:{
   const dx=wrap(point.x-camera.center.x+.5,1)-.5;
   return {x:size.width/2+dx*scale,y:point.y*scale-top};
  };
- const visiblePins = pins.map(pin=>({...pin,...screenPoint(VENUES[pin.id])}))
+ const visiblePins = pins.map(pin=>({...pin,...screenPoint(PLACES[pin.id].coordinates)}))
   .filter(pin=>size.width && pin.x>=0 && pin.x<=size.width && pin.y>=0 && pin.y<=size.height);
  // The visit trail is local to campus. Do not draw a wrapped line across the world.
  const showTrail = Math.abs(camera.center.x-project(CAMPUS).x)<.05 && camera.zoom>=13 && trail.length>1;
  return <View>
-  <View {...responder.panHandlers}
+  <View testID="street-map" {...responder.panHandlers}
    onLayout={event=>{
     const {width,height:measuredHeight}=event.nativeEvent.layout;
     const nextSize={width,height:measuredHeight};
@@ -179,12 +171,12 @@ function StreetMap({center,zoom,height,pins,trail=[]}:{
 }
 
 export function DetailMap({place}:{place:PlaceId}) {
- return <StreetMap key={place} center={VENUES[place]} zoom={17} height={210} pins={[{id:place}]}/>;
+ return <StreetMap key={place} center={PLACES[place].coordinates} zoom={17} height={210} pins={[{id:place}]}/>;
 }
 
 export function VisitMap({state,onPlace}:{state:State; onPlace:(p:PlaceId)=>void}) {
  const {c} = visitStats(state);
- const pins = (Object.keys(VENUES) as PlaceId[]).map(id=>({id,visits:c[id]||0,onPress:()=>onPlace(id)}));
+ const pins = PLACE_IDS.map(id=>({id,visits:c[id]||0,onPress:()=>onPlace(id)}));
  return <StreetMap center={CAMPUS} zoom={16} height={300} pins={pins}
-  trail={[CAMPUS,...state.visits.map(visit=>VENUES[visit.p])]}/>;
+  trail={[CAMPUS,...state.visits.map(visit=>PLACES[visit.p].coordinates)]}/>;
 }

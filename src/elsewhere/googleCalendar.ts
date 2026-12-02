@@ -1,4 +1,4 @@
-import type {Plan} from './model';
+import {PLACES,type Plan} from './model';
 
 const API_URL = 'https://www.googleapis.com/calendar/v3';
 const FREEBUSY_URL = `${API_URL}/freeBusy`;
@@ -101,6 +101,7 @@ export async function addEventToGoogleCalendar(accessToken:string,plan:Plan):Pro
   body:JSON.stringify({
    summary:`Elsewhere: ${plan.placeName}`,
    description:plan.description,
+   location:PLACES[plan.p].address,
    start:{dateTime:plan.startAt},
    end:{dateTime:plan.endAt},
   }),

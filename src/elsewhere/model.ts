@@ -1,5 +1,5 @@
 /** Demo data, copy and state transitions ported from your original prototype.
- * These are seeded fixtures, NOT live friend availability, authentication or venues.
+ * Friends and visit history are seeded fixtures. Venue records describe real campus destinations.
  * Keeping the model separate makes the original three tasks independently testable.
  */
 import {
@@ -25,16 +25,34 @@ export type Screen = 'login' | 'interests' | 'onFriends' | 'home' | 'discover' |
  'profile' | 'editInterests';
 export type CircleId = 'close' | 'friends' | 'acq';
 export type Tab = 'home' | 'discover' | 'circles' | 'budget' | 'profile';
-export interface Place {name:string; mins:number; price:Price; thumb:string; card?:string; big:string; tag:string; cat:Category; dur:string}
+export interface Place {
+ name:string; mins:number; price:Price; tag:string; cat:Category; dur:string;
+ address:string; coordinates:{latitude:number;longitude:number};
+ photo:{url:string;filename:string;alt:string;author:string;license:string};
+}
+function photo(filename:string,path:string,alt:string,author:string,license:string):Place['photo']{
+ const file=encodeURIComponent(filename);
+ return {url:`https://upload.wikimedia.org/wikipedia/commons/thumb/${path}/${file}/960px-${file}`,filename,alt,author,license};
+}
 export const PLACES: Record<PlaceId, Place> = {
- matcha:{name:'Matcha Café',mins:6,price:'$',thumb:'bdf2a1',big:'bdf2a1',tag:'A quiet corner and a good matcha latte.',cat:'food',dur:'About 30 min'},
- gallery:{name:'Art Gallery',mins:12,price:'Free',thumb:'8546f5',big:'8546f5',tag:'Ten minutes with something new on the walls.',cat:'act',dur:'About 40 min'},
- bookstore:{name:'Bookstore',mins:9,price:'$$',thumb:'2be906',card:'2fb29e',big:'2fb29e',tag:'Browse the shelves, leave with a paperback.',cat:'other',dur:'About 30 min'},
- cattown:{name:'Mini Cat Town',mins:10,price:'$',thumb:'3fc8af',card:'3fc8af',big:'084f83',tag:'Coffee and a room full of cats.',cat:'act',dur:'About 45 min'},
- golf:{name:'Mini Golf Tour',mins:10,price:'$',thumb:'87c57b',card:'87c57b',big:'87c57b',tag:'A fun break from your routine.',cat:'act',dur:'About 45 min'},
+ matcha:{name:'CoHo Coffee House',mins:4,price:'$',tag:'Grab a coffee at Tresidder Memorial Union.',cat:'food',dur:'About 30 min',
+  address:'459 Lagunita Dr, Stanford, CA',coordinates:{latitude:37.424328,longitude:-122.170494},
+  photo:photo('Tresidder_Memorial_Union_outside.jpg','3/3a','Tresidder Memorial Union exterior','Suiren2022','4.0')},
+ gallery:{name:'Cantor Arts Center',mins:12,price:'Free',tag:'Explore the art galleries with free admission.',cat:'act',dur:'About 40 min',
+  address:'328 Lomita Dr, Stanford, CA',coordinates:{latitude:37.4328,longitude:-122.1705},
+  photo:photo('Cantor_Arts_Center_exterior_wing_1.JPG','4/46','Cantor Arts Center exterior','BrokenSphere','3.0')},
+ bookstore:{name:'Stanford Bookstore',mins:2,price:'$$',tag:'Browse the shelves. Purchases are optional.',cat:'other',dur:'About 30 min',
+  address:'519 Lasuen Mall, Stanford, CA',coordinates:{latitude:37.424942,longitude:-122.168983},
+  photo:photo('Stanford_Bookstore.jpg','2/2d','Inside the Stanford Bookstore','Suiren2022','4.0')},
+ cattown:{name:'Arizona Garden',mins:17,price:'Free',tag:'Explore Stanford’s historic cactus garden.',cat:'act',dur:'About 30 min',
+  address:'Quarry Rd near Stanford Mausoleum, Stanford, CA',coordinates:{latitude:37.435919,longitude:-122.171119},
+  photo:photo('Arizona_Cactus_Garden_036.JPG','c/c3','Cacti in Stanford’s Arizona Garden','BrokenSphere','3.0')},
+ golf:{name:'Rodin Sculpture Garden',mins:12,price:'Free',tag:'See outdoor sculptures next to the Cantor Arts Center.',cat:'act',dur:'About 30 min',
+  address:'328 Lomita Dr, Stanford, CA',coordinates:{latitude:37.432257,longitude:-122.170920},
+  photo:photo('The_Three_Shades_sculpture_by_Rodin;_front_side.JPG','4/47','Rodin’s The Three Shades at Stanford','Emw','3.0')},
 };
 export const PLACE_IDS = Object.keys(PLACES) as PlaceId[];
-export const TAGS: Record<PlaceId, string[]> = {matcha:['Cafés','Food'],gallery:['Art','Events'],bookstore:['Cafés','Art'],cattown:['Cafés','Wellness'],golf:['Outdoors','Events']};
+export const TAGS: Record<PlaceId, string[]> = {matcha:['Cafés','Food'],gallery:['Art','Events'],bookstore:['Art'],cattown:['Outdoors','Wellness'],golf:['Outdoors','Art']};
 export const WANTS: Partial<Record<PersonId, PlaceId[]>> = {jake:['golf','cattown'],lynn:['gallery','matcha'],tom:['bookstore','golf'],sarah:['matcha','cattown'],maya:['cattown','gallery'],jess:['matcha','bookstore'],alex:['golf'],sophie:['bookstore','gallery']};
 export const COST: Record<Price, number> = {'$':8,'$$':15,'Free':0};
 export const PEOPLE: Partial<Record<PersonId,{name:string;img:string}>> = {tom:{name:'Tom',img:'9a1b2b'},jake:{name:'Jake',img:'1cc666'},sarah:{name:'Sarah',img:'910a5e'},lynn:{name:'Lynn',img:'44f362'},maya:{name:'Maya',img:'c8b87f'},jess:{name:'Jess',img:'334bcc'},alex:{name:'Alex',img:'bb7ce7'},sophie:{name:'Sophie',img:'9d3b38'}};
@@ -110,7 +128,7 @@ export function budgetCalc(s:State){
  const spent=Math.round((sp.food+sp.act+sp.other)*100)/100;
  return {f,amt:b.amt[f],sp,spent,rem:Math.round((b.amt[f]-spent)*100)/100};
 }
-export function visiblePlaces(s:State){const q=s.mapQ.trim().toLowerCase(),f=s.filter,r=ranked(s);return PLACE_IDS.filter(k=>{const p=PLACES[k];return(!q||p.name.toLowerCase().includes(q))&&(!f.price.length||f.price.includes(p.price))&&(f.maxPrice===undefined||COST[p.price]<=f.maxPrice)&&p.mins<=f.walk&&placeBudgetMatch(s,k)!==false}).sort((a,b)=>r.indexOf(a)-r.indexOf(b));}
+export function visiblePlaces(s:State){const q=s.mapQ.trim().toLowerCase(),f=s.filter,r=ranked(s);return PLACE_IDS.filter(k=>{const p=PLACES[k];return(!q||p.name.toLowerCase().includes(q))&&(!f.price.length||f.price.includes(p.price))&&(f.maxPrice===undefined||COST[p.price]<=f.maxPrice)&&(f.walk>=15||p.mins<=f.walk)&&placeBudgetMatch(s,k)!==false}).sort((a,b)=>r.indexOf(a)-r.indexOf(b));}
 export function activeTab(s:State):Tab|undefined {if(s.screen==='explore'){const prev=s.hist[s.hist.length-1];if(prev&&TAB_OF[prev])return TAB_OF[prev];}return TAB_OF[s.screen];}
 export type InputField='email'|'pw'|'friendQ'|'mapQ'|'circleQ'|'resetEmail'|'customText'|'visitSpend';
 export type SimpleAction = 'back'|'home'|'togglePw'|'login'|'signup'|'forgot'|'sendReset'|'toFriends'|'toMap'|'editInterests'|'saveInterests'|'friendsAdd'|'filters'|'closeSheet'|'clearFilters'|'plan'|'hangContinue'|'findMatch'|'finishMatch'|'goSolo'|'otherCircle'|'notifyMe'|'confirmMeetup'|'budget'|'editBudget'|'custom'|'saveBudget'|'circles'|'friendsTab'|'saveCircle'|'logout'|'clearToast'|'requestContactSync'|'allowContactSync'|'cancelContactSync'|'editAvailability'|'saveAvailability';
@@ -214,7 +232,7 @@ export function reduce(state:State,a:Action):State {
   break;
  }
  case 'requestContactSync':s.contactPromptOpen = true;break;
- case 'allowContactSync':s.contactPromptOpen = false;s.contactsSynced = true;notify(s, 'Demo contacts connected · 4 suggested friends found.');break;
+ case 'allowContactSync':s.contactPromptOpen = false;s.contactsSynced = true;notify(s, 'Four sample friends available.');break;
  case 'cancelContactSync':s.contactPromptOpen = false;break;
  case 'finishOnboard':{const wasAdd=s.addMode;
   const count=s.onboardFriends.length;
