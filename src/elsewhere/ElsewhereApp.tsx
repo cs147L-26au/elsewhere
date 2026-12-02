@@ -5,7 +5,7 @@ import {Icon,type IconName} from './icons';
 import {Avatar,AvatarStack,Badge,Brand,BubbleIcon,Button,Card,Check,Chip,Col,ErrorMessage,Field,H2,Heading,Link,Picture,Ring,Round,Row,Segments,T,Tap,Toggle,TierSlider,DollarSlider} from './ui';
 import {PRICE_DESCRIPTIONS,PRICE_LABELS,type BudgetInterest,type BudgetTier} from './pricing';
 import {DetailMap,VisitMap} from './maps';
-import {STANFORD,localWeather,nearbyPhotos,nearbyVenues,type Coordinates,type LocalStorage} from './nearby';
+import {STANFORD,localWeather,nearbyVenues,type Coordinates,type LocalStorage} from './nearby';
 import {localProfile,parseLocalProfile,type LocalProfile} from './storage';
 import {googleCalendarUrl} from './calendarExport';
 import {COST,PLACE_IDS,FREQ,FREQUENCIES,INTERESTS,placeById,activeTab,availabilityLabel,budgetCalc,circle,circleOf,displayName,fresh,money,person,previewCircles,ranked,reason,reduce,visiblePlaces,visitStats,why,type Action,type SimpleAction,type Frequency,type Plan,type PhoneContact,type Place,type PersonId,type PlaceId,type Screen,type State,type Tab} from './model';
@@ -184,24 +184,10 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,Elsewhe
   void nearbyVenues(origin,this.props.storage).then(({value,stale})=>{
    if(request!==this.locationRequest)return;
    this.setState(state=>({
-    venues:{...state.venues,...Object.fromEntries(value.map(([id,place])=>[
-     id,{...place,photo:place.photo??state.venues[id]?.photo},
-    ]))},
+    venues:{...state.venues,...Object.fromEntries(value)},
     nearbyIds:value.map(([id])=>id),
     locationStatus:stale?'Showing saved map results.':'',
    }));
-   void nearbyPhotos(value,this.props.storage).then(photos=>{
-    if(request!==this.locationRequest||!Object.keys(photos).length)return;
-    this.setState(state=>{
-     const venues={...state.venues};
-     for(const [id,photo] of Object.entries(photos)){
-      const key=id as PlaceId;
-      const place=venues[key];
-      if(place&&photo)venues[key]={...place,photo};
-     }
-     return {venues};
-    });
-   }).catch(()=>{/* Photos are optional. */});
   }).catch(()=>{
    if(request===this.locationRequest)this.setState({nearbyIds:null,locationStatus:'Live map results unavailable. Showing Stanford picks.'});
   });
@@ -338,10 +324,9 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,Elsewhe
   return id==='bookstore'?'Accessible entrance paths':access==='yes'?'Wheelchair accessible':
    access==='limited'?'Limited wheelchair access':access==='no'?'Listed as wheelchair inaccessible':'Wheelchair access unknown';
  };
- accessLabel=(id:PlaceId)=>{
-  const text=this.accessText(id);
-  return <T size={12} line={16} weight="bold" color={C.plum} accessibilityLabel={text}> {text}</T>;
- };
+ isAccessible=(id:PlaceId)=>id==='bookstore'||placeById(this.state,id).access==='yes';
+ /** Small gray wheelchair icon, shown only for accessible places. No text. */
+ accessLabel=(id:PlaceId,size=12)=>this.isAccessible(id)?<Icon name="accessibility" size={size} color={C.mute}/>:null;
  placeCardLabel=(id:PlaceId)=>`View ${placeById(this.state,id).name}. ${this.accessText(id)}`;
  priceLabel=(id:PlaceId)=>{
   const price=placeById(this.state,id).price;
@@ -349,7 +334,7 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,Elsewhe
  };
  venueImage=(place:Place,height:number,width?:number,radius=12)=>place.photo
   ?<Picture id={place.photo.url} height={height} radius={radius} style={width?{width}:undefined} label={place.photo.alt}/>
-  :width?<View style={{height,width,borderRadius:radius,backgroundColor:C.sage2,alignItems:'center',justifyContent:'center'}}><Icon name={place.cat==='food'?'coffee':place.environment==='outdoor'?'trees':'map-pin'} size={Math.min(28,height/2)} color={C.plum}/></View>:null;
+  :<View style={{height,width:width??'100%',borderRadius:radius,backgroundColor:C.sage2,alignItems:'center',justifyContent:'center'}}><Icon name={place.cat==='food'?'coffee':place.environment==='outdoor'?'trees':'map-pin'} size={Math.min(28,height/2)} color={C.plum}/></View>;
  weatherLabel(){
   const weather=this.state.weather;
   return weather?<T size={12} line={18} color={C.mute}>{weather.temperature}°F · {weather.condition}</T>:null;
@@ -420,7 +405,7 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,Elsewhe
   <Button ghost icon="calendar" onPress={()=>this.send({type:'tab',screen:'profile'})}>Calendar &amp; availability</Button>
   <Card onPress={()=>this.send({type:'tab',screen:'profile'})} style={{backgroundColor:C.sage,borderColor:C.sage}}><Row><BubbleIcon icon="map" color={C.plum} bg={C.card}/><Col gap={0} style={{flex:1}}><T size={15} line={20} weight="bold">Your map: {stats.places} places, {s.visits.length} visits</T><T size={12} line={17} color={C.mute}>See everywhere you've gone this month</T></Col><View style={{transform:[{rotate:'180deg'}]}}><Icon name="chevron-left" size={16} color={C.mute}/></View></Row></Card>
   <Row style={{justifyContent:'space-between'}}><H2>Quick picks for you</H2><Link onPress={this.action('editInterests')}>Edit interests</Link></Row>
-  <Col gap={10}>{ranked(s,s.personalLocation?undefined:PLACE_IDS).slice(0,3).map(k=>{const p=placeById(s,k);return <Card key={k} onPress={()=>this.openPlace(k)} label={this.placeCardLabel(k)}><Row>{this.venueImage(p,76,78)}<Col gap={6} style={{flex:1}}><T serif size={20} line={26}>{p.name}</T><T size={12} line={17} color={C.mute}>~{p.mins} min walk · {this.priceLabel(k)}</T>{this.accessLabel(k)}<T size={11} line={14} weight="bold" color={C.plum}>{reason(s,k)}</T></Col></Row></Card>})}</Col>
+  <Col gap={10}>{ranked(s,s.personalLocation?undefined:PLACE_IDS).slice(0,3).map(k=>{const p=placeById(s,k);return <Card key={k} onPress={()=>this.openPlace(k)} label={this.placeCardLabel(k)}><Row>{this.venueImage(p,76,78)}<Col gap={6} style={{flex:1}}><T serif size={20} line={26}>{p.name}</T><Row gap={6} style={{flexWrap:'wrap'}}><T size={12} line={17} color={C.mute}>~{p.mins} min walk · {this.priceLabel(k)}{this.isAccessible(k)?' ·':''}</T>{this.accessLabel(k)}</Row><T size={11} line={14} weight="bold" color={C.plum}>{reason(s,k)}</T></Col></Row></Card>})}</Col>
  </>;}
  renderDiscover(){const s=this.state,vis=visiblePlaces(s,!s.personalLocation),nf=Number(s.filter.maxPrice!==undefined)+(s.filter.walk<15?1:0),{c}=visitStats(s),gk=vis.find(k=>!c[k])||vis[0],g=gk?placeById(s,gk):null;return <>
   <Brand/>
@@ -432,17 +417,16 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,Elsewhe
   {this.weatherLabel()}
   <Field search icon="search" value={s.mapQ} onChangeText={this.input('mapQ')} placeholder="Search for places…" accessibilityLabel="Search for places" autoCorrect={false}/>
   <Button icon="sliders-horizontal" onPress={this.action('filters')} style={{minHeight:50}} label={nf?`Filters, ${nf} active`:'Filters'}>{nf?`Filters (${nf})`:'Filters'}</Button>
-  {!s.mapQ&&!nf&&gk&&g?<><T size={12} line={17} weight="bold" color={C.mute} style={{marginBottom:-4}}>Picked for you · {reason(s,gk).replace('Because you like','you like')}</T><Card onPress={()=>this.openPlace(gk)} label={this.placeCardLabel(gk)} style={{gap:6}}>{this.venueImage(g,100)}<Row style={{justifyContent:'space-between'}}><T serif size={23} line={30}>{g.name}</T>{!c[gk]?<Badge>New to you</Badge>:null}</Row><T color={C.mute}>{g.tag} ~{g.mins} min walk · {this.priceLabel(gk)}</T>{this.accessLabel(gk)}</Card></>:null}
+  {!s.mapQ&&!nf&&gk&&g?<><T size={12} line={17} weight="bold" color={C.mute} style={{marginBottom:-4}}>Picked for you · {reason(s,gk).replace('Because you like','you like')}</T><Card onPress={()=>this.openPlace(gk)} label={this.placeCardLabel(gk)} style={{gap:6}}>{this.venueImage(g,100)}<Row style={{justifyContent:'space-between'}}><T serif size={23} line={30}>{g.name}</T>{!c[gk]?<Badge>New to you</Badge>:null}</Row><Row gap={6} style={{flexWrap:'wrap'}}><T color={C.mute}>{g.tag} ~{g.mins} min walk · {this.priceLabel(gk)}{this.isAccessible(gk)?' ·':''}</T>{this.accessLabel(gk,14)}</Row></Card></>:null}
   <H2 size={16}>Nearby</H2>
   <Link size={11} onPress={()=>void Linking.openURL('https://www.openstreetmap.org/copyright')}>© OpenStreetMap contributors</Link>
-  {vis.length?<Col gap={10}>{Array.from({length:Math.ceil(vis.length/2)},(_,i)=><Row key={i} gap={10} style={{alignItems:'stretch'}}>{vis.slice(i*2,i*2+2).map(k=>{const p=placeById(s,k);return <Card key={k} onPress={()=>this.openPlace(k)} label={this.placeCardLabel(k)} style={{padding:10,borderRadius:16,flex:1,gap:6}}>{this.venueImage(p,72,undefined,10)}<T size={14} line={18}>{p.name}</T><Row gap={4}><Icon name="clock" size={12} color={C.mute}/><T size={11} line={14} color={C.mute}>~{p.mins} min walk · {this.priceLabel(k)}</T></Row>{this.accessLabel(k)}<T size={11} line={14} weight="bold" color={c[k]?C.nav:C.plum}>{c[k]?'Been '+c[k]+'×':'New to you'}</T></Card>})}{i===Math.floor(vis.length/2)&&vis.length%2?<View style={{flex:1}}/>:null}</Row>)}</Col>:<Card style={{padding:20,alignItems:'center',gap:4}}><T color={C.mute} style={{textAlign:'center'}}>Nothing nearby matches.</T><Link onPress={this.action('clearFilters')} size={14}>Clear search and filters</Link></Card>}
+  {vis.length?<Col gap={10}>{Array.from({length:Math.ceil(vis.length/2)},(_,i)=><Row key={i} gap={10} style={{alignItems:'stretch'}}>{vis.slice(i*2,i*2+2).map(k=>{const p=placeById(s,k);return <Card key={k} onPress={()=>this.openPlace(k)} label={this.placeCardLabel(k)} style={{padding:10,borderRadius:16,flex:1,gap:6}}>{this.venueImage(p,72,undefined,10)}<T size={14} line={18}>{p.name}</T><Row gap={4} style={{flexWrap:'wrap'}}><Icon name="clock" size={12} color={C.mute}/><T size={11} line={14} color={C.mute}>~{p.mins} min walk · {this.priceLabel(k)}{this.isAccessible(k)?' ·':''}</T>{this.accessLabel(k)}</Row><T size={11} line={14} weight="bold" color={c[k]?C.nav:C.plum}>{c[k]?'Been '+c[k]+'×':'New to you'}</T></Card>})}{i===Math.floor(vis.length/2)&&vis.length%2?<View style={{flex:1}}/>:null}</Row>)}</Col>:<Card style={{padding:20,alignItems:'center',gap:4}}><T color={C.mute} style={{textAlign:'center'}}>Nothing nearby matches.</T><Link onPress={this.action('clearFilters')} size={14}>Clear search and filters</Link></Card>}
  </>;}
  renderExplore(){const s=this.state,p=placeById(s,s.place),n=visitStats(s).c[s.place]||0,w=why(s,s.place);return <>
   <Brand right={this.backButton()}/>{this.venueImage(p,170,undefined,20)}
   <Col gap={4}><T serif accessibilityRole="header" size={30} line={36}>{p.name}</T><T color={C.mute}>{p.tag}</T>
-   {p.photo?<Link onPress={()=>void Linking.openURL('https://commons.wikimedia.org/wiki/File:'+encodeURIComponent(p.photo!.filename))}>Photo by {p.photo.author} · {p.photo.licenseLabel??'CC BY-SA '+p.photo.license}</Link>:null}</Col>
-  <Row gap={8} style={{flexWrap:'wrap'}}><Chip icon="map-pin">~{p.mins} min walk</Chip><Chip icon="wallet">{this.priceLabel(s.place)}</Chip><Chip icon="clock">{p.dur} on site</Chip></Row>
-  {this.accessLabel(s.place)}
+   {p.photo?<Link onPress={()=>void Linking.openURL('https://commons.wikimedia.org/wiki/File:'+encodeURIComponent(p.photo!.filename))}>Photo by {p.photo.author} · CC BY-SA {p.photo.license}</Link>:null}</Col>
+  <Row gap={8} style={{flexWrap:'wrap',alignItems:'center'}}><Chip icon="map-pin">~{p.mins} min walk</Chip><Chip icon="wallet">{this.priceLabel(s.place)}</Chip><Chip icon="clock">{p.dur} on site</Chip>{this.isAccessible(s.place)?<Chip icon="accessibility">Accessible</Chip>:null}</Row>
   {w.length?<Row style={{backgroundColor:C.blush,borderRadius:16,paddingVertical:10,paddingHorizontal:12}}><Icon name="sparkles" size={16} color={C.plum}/><T size={13} line={18} weight="bold" color={C.plum} style={{flex:1}}>Picked for you because you like {w.join(' and ')}</T></Row>:null}
   <Card style={{gap:8}}><T size={14} line={19} weight="bold">Where it is</T><DetailMap id={s.place} place={p}/><T size={13} line={18} color={C.mute}>{p.address||'Address unavailable'} · {n?`You've been here ${n} time${n>1?'s':''}`:"You haven't been here yet"}</T></Card>
   {p.hours?<Card style={{gap:4}}><T weight="bold">Listed opening hours</T><T color={C.mute}>{p.hours}</T></Card>:null}
