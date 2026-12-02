@@ -30,7 +30,7 @@ export interface Place {
  name:string; mins:number; price:Price|null; tag:string; cat:Category; dur:string;
  address:string; coordinates:{latitude:number;longitude:number};
  environment?:'indoor'|'outdoor'|'unknown'; interests?:string[]; hours?:string; access?:string;
- photo?:{url:string;filename:string;alt:string;author:string;license:string};
+ photo?:{url:string;filename:string;alt:string;author:string;license:string;licenseLabel?:string};
 }
 function photo(filename:string,path:string,alt:string,author:string,license:string):NonNullable<Place['photo']>{
  const file=encodeURIComponent(filename);

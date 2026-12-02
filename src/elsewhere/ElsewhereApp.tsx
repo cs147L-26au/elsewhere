@@ -5,7 +5,7 @@ import {Icon,type IconName} from './icons';
 import {Avatar,AvatarStack,Badge,Brand,BubbleIcon,Button,Card,Check,Chip,Col,ErrorMessage,Field,H2,Heading,Link,Picture,Ring,Round,Row,Segments,T,Tap,Toggle,TierSlider,DollarSlider} from './ui';
 import {PRICE_DESCRIPTIONS,PRICE_LABELS,type BudgetInterest,type BudgetTier} from './pricing';
 import {DetailMap,VisitMap} from './maps';
-import {STANFORD,localWeather,nearbyVenues,type Coordinates,type LocalStorage} from './nearby';
+import {STANFORD,localWeather,nearbyPhotos,nearbyVenues,type Coordinates,type LocalStorage} from './nearby';
 import {localProfile,parseLocalProfile,type LocalProfile} from './storage';
 import {googleCalendarUrl} from './calendarExport';
 import {COST,PLACE_IDS,FREQ,FREQUENCIES,INTERESTS,placeById,activeTab,availabilityLabel,budgetCalc,circle,circleOf,displayName,fresh,money,person,previewCircles,ranked,reason,reduce,visiblePlaces,visitStats,why,type Action,type SimpleAction,type Frequency,type Plan,type PhoneContact,type Place,type PersonId,type PlaceId,type Screen,type State,type Tab} from './model';
@@ -184,10 +184,24 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,Elsewhe
   void nearbyVenues(origin,this.props.storage).then(({value,stale})=>{
    if(request!==this.locationRequest)return;
    this.setState(state=>({
-    venues:{...state.venues,...Object.fromEntries(value)},
+    venues:{...state.venues,...Object.fromEntries(value.map(([id,place])=>[
+     id,{...place,photo:place.photo??state.venues[id]?.photo},
+    ]))},
     nearbyIds:value.map(([id])=>id),
     locationStatus:stale?'Showing saved map results.':'',
    }));
+   void nearbyPhotos(value,this.props.storage).then(photos=>{
+    if(request!==this.locationRequest||!Object.keys(photos).length)return;
+    this.setState(state=>{
+     const venues={...state.venues};
+     for(const [id,photo] of Object.entries(photos)){
+      const key=id as PlaceId;
+      const place=venues[key];
+      if(place&&photo)venues[key]={...place,photo};
+     }
+     return {venues};
+    });
+   }).catch(()=>{/* Photos are optional. */});
   }).catch(()=>{
    if(request===this.locationRequest)this.setState({nearbyIds:null,locationStatus:'Live map results unavailable. Showing Stanford picks.'});
   });
@@ -426,7 +440,7 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,Elsewhe
  renderExplore(){const s=this.state,p=placeById(s,s.place),n=visitStats(s).c[s.place]||0,w=why(s,s.place);return <>
   <Brand right={this.backButton()}/>{this.venueImage(p,170,undefined,20)}
   <Col gap={4}><T serif accessibilityRole="header" size={30} line={36}>{p.name}</T><T color={C.mute}>{p.tag}</T>
-   {p.photo?<Link onPress={()=>void Linking.openURL('https://commons.wikimedia.org/wiki/File:'+encodeURIComponent(p.photo!.filename))}>Photo by {p.photo.author} · CC BY-SA {p.photo.license}</Link>:null}</Col>
+   {p.photo?<Link onPress={()=>void Linking.openURL('https://commons.wikimedia.org/wiki/File:'+encodeURIComponent(p.photo!.filename))}>Photo by {p.photo.author} · {p.photo.licenseLabel??'CC BY-SA '+p.photo.license}</Link>:null}</Col>
   <Row gap={8} style={{flexWrap:'wrap'}}><Chip icon="map-pin">~{p.mins} min walk</Chip><Chip icon="wallet">{this.priceLabel(s.place)}</Chip><Chip icon="clock">{p.dur} on site</Chip></Row>
   {this.accessLabel(s.place)}
   {w.length?<Row style={{backgroundColor:C.blush,borderRadius:16,paddingVertical:10,paddingHorizontal:12}}><Icon name="sparkles" size={16} color={C.plum}/><T size={13} line={18} weight="bold" color={C.plum} style={{flex:1}}>Picked for you because you like {w.join(' and ')}</T></Row>:null}

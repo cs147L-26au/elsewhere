@@ -2,7 +2,8 @@ import type {Place, PlaceId} from './model';
 
 export type Coordinates = {latitude:number; longitude:number};
 export const STANFORD:Coordinates = {latitude:37.4247,longitude:-122.1693};
-export type VenueEntry = [PlaceId, Place];
+type PhotoReference = {commons?:string;wikidata?:string};
+export type VenueEntry = [PlaceId, Place, PhotoReference?];
 export type Weather = {
  temperature:number;
  condition:string;
@@ -69,6 +70,9 @@ function osmPlace(element:OsmElement,origin:Coordinates):VenueEntry|null{
   price:!food&&tags.fee==='no'?'Free':null,tag:label,cat:food?'food':bookstore?'other':'act',
   dur:outdoor||food||bookstore?'About 30 min':'About 45 min',environment:outdoor?'outdoor':tags.leisure==='sports_centre'?'unknown':'indoor',
   interests,hours:tags.opening_hours,access:tags.wheelchair,
+ }, {
+  commons:/^File:[^|]+$/i.test(tags.wikimedia_commons??'')?tags.wikimedia_commons.slice(5):undefined,
+  wikidata:/^Q[1-9][0-9]*$/.test(tags.wikidata??'')?tags.wikidata:undefined,
  }];
 }
 
@@ -133,7 +137,7 @@ export function nearbyVenues(origin:Coordinates,storage?:LocalStorage){
  const latitude=origin.latitude.toFixed(3),longitude=origin.longitude.toFixed(3);
  const query = '[out:json][timeout:10];('+groups.map(({tag,pattern})=>
   `nwr(around:2200,${latitude},${longitude})["${tag}"~"^(${pattern})$"]["name"];`).join('')+');out center;';
- return cached(`venues-v2-${latitude}-${longitude}`,venueTtl,storage,async()=>{
+ return cached(`venues-v3-${latitude}-${longitude}`,venueTtl,storage,async()=>{
   let lastError:unknown;
   for(const endpoint of providers){
    try{
@@ -147,6 +151,52 @@ export function nearbyVenues(origin:Coordinates,storage?:LocalStorage){
   }
   throw lastError;
  },true);
+}
+
+type Photo = NonNullable<Place['photo']>;
+type WikidataImages = {entities?:Record<string,{claims?:{P18?:Array<{
+ rank?:string;mainsnak?:{datavalue?:{value?:unknown}};
+}>}}>};
+type CommonsImages = {query?:{pages?:Array<{title:string;imageinfo?:Array<{
+ thumburl?:string;thumbmime?:string;extmetadata?:Record<string,{value:string}>;
+}>}>}};
+const photoKey=(filename:string)=>filename.replace(/_/g,' ').trim().toLowerCase();
+
+export async function nearbyPhotos(venues:VenueEntry[],storage?:LocalStorage):Promise<Partial<Record<PlaceId,Photo>>>{
+ const candidates=venues.filter(([,place,ref])=>!place.photo&&(ref?.commons||ref?.wikidata)).slice(0,20);
+ if(!candidates.length)return {};
+ const key=candidates.map(([id,,ref])=>JSON.stringify([id,ref])).join(',');
+ const {value}=await cached('venue-photos-v1-'+key,24*60*60*1000,storage,async()=>{
+  const ids=[...new Set(candidates.flatMap(([, ,ref])=>ref?.commons||!ref?.wikidata?[]:[ref.wikidata]))];
+  const entities=ids.length?await requestJson('https://www.wikidata.org/w/api.php?'+new URLSearchParams({
+   action:'wbgetentities',format:'json',origin:'*',props:'claims',ids:ids.join('|'),
+  })).then((body:WikidataImages)=>body.entities??{}).catch(()=>({} as NonNullable<WikidataImages['entities']>)):{};
+  const filenames=candidates.flatMap(([id,place,ref])=>{
+   const claims=ref?.wikidata?entities[ref.wikidata]?.claims?.P18??[]:[];
+   const claim=claims.find(item=>item.rank==='preferred')??claims.find(item=>item.rank!=='deprecated');
+   const filename=ref?.commons??claim?.mainsnak?.datavalue?.value;
+   return typeof filename==='string'&&filename.trim()&&!filename.includes('|')?[{id,place,filename}]:[];
+  });
+  if(!filenames.length)return {};
+  const titles=[...new Set(filenames.map(({filename})=>'File:'+filename))];
+  const data:CommonsImages=await requestJson('https://commons.wikimedia.org/w/api.php?'+new URLSearchParams({
+   action:'query',format:'json',formatversion:'2',origin:'*',prop:'imageinfo',
+   iiprop:'url|extmetadata|thumbmime',iiurlwidth:'500',
+   iiextmetadatafilter:'Artist|LicenseShortName',titles:titles.join('|'),
+  }));
+  const pages=new Map((data.query?.pages??[]).map(page=>[photoKey(page.title.slice(5)),page]));
+  return Object.fromEntries(filenames.flatMap(({id,place,filename})=>{
+   const page=pages.get(photoKey(filename));
+   const info=page?.imageinfo?.[0];
+   const url=info?.thumburl;
+   const author=info?.extmetadata?.Artist?.value.replace(/<[^>]*>/g,'').replace(/\s+/g,' ').trim();
+   const licenseLabel=info?.extmetadata?.LicenseShortName?.value;
+   if(!page||!url||!/^https:\/\/(?:upload|thumb)\.wikimedia\.org\//.test(url)||!info?.thumbmime?.startsWith('image/')
+    ||!author||!licenseLabel||!/^CC BY(?:-SA)? [1-4]\.0$/.test(licenseLabel))return [];
+   return [[id,{url,filename:page.title.slice(5),alt:place.name,author,license:licenseLabel.split(' ').at(-1)!,licenseLabel}]];
+  }));
+ },true);
+ return value;
 }
 
 type ForecastResponse = {

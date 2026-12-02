@@ -162,3 +162,5 @@ These requests use JavaScript fetch and the existing Expo filesystem for the loc
 - [Internal distribution](https://docs.expo.dev/build/internal-distribution/)
 - [Splash screen and app icon](https://docs.expo.dev/develop/user-interface/splash-screen-and-app-icon/)
 - [Environment variables](https://docs.expo.dev/guides/environment-variables/)
+
+Live venues with a linked Commons file or Wikidata image load a photo from Wikimedia Commons. The app keeps the attribution with the venue details. Listings without a usable image still load.

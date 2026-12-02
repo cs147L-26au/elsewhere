@@ -243,6 +243,30 @@ async function testCache(){
   assert.equal(result.value.length,3);
   assert.equal((await N.nearbyVenues(N.STANFORD,storage)).stale,false);
   assert.equal(calls,1);
+  const garden={...mapElements[1],tags:{...mapElements[1].tags,wikidata:'Q42'}};
+  const cafe={...mapElements[0],tags:{...mapElements[0].tags,wikimedia_commons:'File:Example_cafe.jpg'}};
+  const linked=N.parseVenues([garden,cafe],N.STANFORD);
+  const callsByHost=[];
+  globalThis.fetch=async(url)=>{
+   const endpoint=new URL(url);
+   callsByHost.push(endpoint.hostname);
+   if(endpoint.hostname==='www.wikidata.org'){
+    assert.equal(endpoint.searchParams.get('ids'),'Q42');
+    return {ok:true,json:async()=>({entities:{Q42:{claims:{P18:[{mainsnak:{datavalue:{value:'Example garden.jpg'}}}]}}}})};
+   }
+   assert.match(endpoint.searchParams.get('titles'),/Example garden/);
+   return {ok:true,json:async()=>({query:{pages:[
+    {title:'File:Example cafe.jpg',imageinfo:[{thumburl:'https://thumb.wikimedia.org/cafe.jpg',thumbmime:'image/jpeg',extmetadata:{Artist:{value:'<a>Author</a>'},LicenseShortName:{value:'CC BY 4.0'}}}]},
+    {title:'File:Example garden.jpg',imageinfo:[{thumburl:'https://upload.wikimedia.org/garden.jpg',thumbmime:'image/jpeg',extmetadata:{Artist:{value:'Author'},LicenseShortName:{value:'Unknown'}}}]},
+   ]}})};
+  };
+  const photos=await N.nearbyPhotos(linked,storage);
+  assert.equal(photos['osm:node:1'].author,'Author');
+  assert.equal(photos['osm:node:1'].licenseLabel,'CC BY 4.0');
+  assert.equal(photos['osm:way:2'],undefined);
+  assert.deepEqual(await N.nearbyPhotos(linked,storage),photos);
+  assert.deepEqual(callsByHost,['www.wikidata.org','commons.wikimedia.org']);
+  passed++;console.log('PASS venue photos resolve linked files and entities, validate licenses, and reuse results');
   globalThis.fetch=async()=>{throw new Error('offline');};
   const saved={read:async()=>JSON.stringify({at:0,value:result.value}),write:async()=>{}};
   assert.equal((await N.nearbyVenues({latitude:37.43,longitude:-122.17},saved)).stale,true);
