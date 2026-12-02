@@ -31,17 +31,16 @@ test('fresh profiles start with no fabricated people, visits, or matches',()=>{
  assert.equal(s.matchWith,null);
 });
 test('separate fresh sessions and immutable reducer',()=>{const a=M.fresh(),copy=JSON.stringify(a),b=M.reduce(a,{type:'interest',value:'Art'});assert.equal(JSON.stringify(a),copy);assert.deepEqual(b.interests,['Art']);assert.deepEqual(M.fresh().interests,[]);});
-test('login validation and cleared password',()=>{let s=M.reduce(M.fresh(),{type:'login'});assert.equal(s.screen,'login');assert.ok(s.loginErr);s=steps(s,{type:'input',field:'email',value:'romina@example.com'},{type:'login'});assert.equal(s.loginErr,'Enter your password.');s=steps(s,{type:'input',field:'pw',value:'demo-only'},{type:'login'});assert.equal(s.screen,'interests');assert.equal(s.pw,'');assert.equal(M.displayName(s),'Romina');});
 test('password visibility is local state',()=>{let s=M.reduce(M.fresh(),{type:'togglePw'});assert.equal(s.showPw,true);s=M.reduce(s,{type:'togglePw'});assert.equal(s.showPw,false);});
-test('reset sheet never pretends to send an email',()=>{let s=steps(M.fresh(),{type:'forgot'},{type:'sendReset'});assert.equal(s.sheet,'forgot');assert.equal(s.resetError,true);s=steps(s,{type:'input',field:'resetEmail',value:'test@example.com'},{type:'sendReset'});assert.equal(s.sheet,null);assert.match(s.toast,/no reset email is sent/);});
+test('opening password reset pre-fills the sign-in email',()=>{const s=steps(M.fresh(),{type:'input',field:'email',value:'test@example.com'},{type:'forgot'});assert.equal(s.sheet,'forgot');assert.equal(s.resetEmail,'test@example.com');assert.equal(s.resetError,false);});
 test('onboarding saves selected interests and a chosen friend',()=>{
- let s=steps(M.fresh(),{type:'signup'},{type:'toFriends'});assert.equal(s.intErr,true);
+ let s=steps(M.fresh(),{type:'go',screen:'interests'},{type:'toFriends'});assert.equal(s.intErr,true);
  s=steps(s,{type:'interest',value:'Art'},{type:'toFriends'},
   {type:'selectPhoneContact',contact:{id:'maya',name:'Maya'}},{type:'finishOnboard'});
  assert.equal(s.screen,'home');assert.ok(s.friends.includes('contact:maya'));assert.deepEqual(s.interests,['Art']);
 });
 test('skipping onboarding discards pending friend selections',()=>{
- const s=steps(M.fresh(),{type:'signup'},{type:'interest',value:'Food'},{type:'toFriends'},
+ const s=steps(M.fresh(),{type:'go',screen:'interests'},{type:'interest',value:'Food'},{type:'toFriends'},
   {type:'selectPhoneContact',contact:{id:'jess',name:'Jess'}},{type:'finishOnboard',skip:true});
  assert.equal(s.screen,'home');assert.deepEqual(s.friends,[]);assert.deepEqual(s.importedContacts,{});
 });

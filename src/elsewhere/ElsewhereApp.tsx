@@ -9,6 +9,7 @@ import {STANFORD,localWeather,nearbyVenues,type Coordinates,type LocalStorage} f
 import {localProfile,parseLocalProfile,type LocalProfile} from './storage';
 import {googleCalendarUrl} from './calendarExport';
 import {COST,PLACE_IDS,FREQ,FREQUENCIES,INTERESTS,placeById,isPlaceAccessible,activeTab,availabilityLabel,budgetCalc,circle,circleOf,displayName,fresh,money,person,previewCircles,ranked,reason,reduce,visiblePlaces,visitStats,why,type Action,type SimpleAction,type Frequency,type Plan,type PhoneContact,type Place,type PersonId,type PlaceId,type Screen,type State,type Tab} from './model';
+import type {ElsewhereAuthUser} from './supabase';
 
 import {addEventToGoogleCalendar,formatFreeSlot,getTodayFreeSlot,GoogleCalendarError} from './googleCalendar';
 
@@ -20,6 +21,13 @@ export interface ElsewhereProps {
  locate?:()=>Promise<Coordinates>;
  onPickPhoneContact?:()=>Promise<PhoneContact|null>;
  onExportCalendar?:(plan:Plan)=>void|Promise<void>;
+ authUser?:ElsewhereAuthUser|null;
+ authLoading?:boolean;
+ authSetupError?:string;
+ onSignIn?:(email:string,password:string)=>Promise<ElsewhereAuthUser>;
+ onSignUp?:(firstName:string,lastName:string,email:string,password:string)=>Promise<{user:ElsewhereAuthUser|null;requiresEmailConfirmation:boolean}>;
+ onResetPassword?:(email:string)=>Promise<void>;
+ onSignOut?:()=>Promise<void>;
  googleToken?:string|null;
  googleAuthConfigured?:boolean;
  googleAuthError?:string;
@@ -35,6 +43,14 @@ interface ElsewhereViewState extends State {
  pickingContact:boolean;
  contactPickerError:string;
  manualContactName:string;
+ authMode:'signIn'|'signUp';
+ firstName:string;
+ lastName:string;
+ confirmPassword:string;
+ authBusy:boolean;
+ authError:string;
+ authNotice:string;
+ resetRequestError:string;
  calendarStatus:string;
  calendarError:string;
  calendarLoading:boolean;
@@ -55,7 +71,7 @@ const BUDGET_CATEGORIES:{key:BudgetInterest;title:string;sub:string;icon:IconNam
 ];
 /** A native implementation of the 21 original demo screens. No HTML/WebView. */
 export default class ElsewhereApp extends React.Component<ElsewhereProps,ElsewhereViewState>{
- state:ElsewhereViewState={...(this.props.initialState??fresh()),...initialCalendarState,locationStatus:'',personalLocation:false,profileReady:!this.props.storage,storageError:false,keyboardVisible:false,pickingContact:false,contactPickerError:'',manualContactName:''};
+ state:ElsewhereViewState={...(this.props.initialState??fresh()),...initialCalendarState,locationStatus:'',personalLocation:false,profileReady:!this.props.storage,storageError:false,keyboardVisible:false,pickingContact:false,contactPickerError:'',manualContactName:'',authMode:'signIn',firstName:'',lastName:'',confirmPassword:'',authBusy:false,authError:'',authNotice:'',resetRequestError:''};
  private contactPickerRequest=0;
  private calendarSession=0;
  private availabilityRequest=0;
@@ -67,12 +83,15 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,Elsewhe
  private refreshTimer?:ReturnType<typeof setInterval>;
  private profileSnapshot='';
  private savedProfile:LocalProfile|null=null;
+ private profileStorageKey='profile-v1';
+ private activeAuthUserId:string|null=null;
+ private profileLoadedUserId:string|null=null;
  private profileQueue=Promise.resolve();
  private mounted=false;
  private toastTimer?:ReturnType<typeof setTimeout>;
  componentDidMount(){
   this.mounted=true;
-  void this.loadProfile();
+  if(this.props.authUser)this.activateAuthUser(this.props.authUser);
   if(Platform.OS==='web'){
    window.addEventListener('keydown',this.handleEscape);
    document.addEventListener('focusin',this.handleWebFocus);
@@ -151,30 +170,90 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,Elsewhe
    if(request===this.contactPickerRequest)this.setState({pickingContact:false});
   }
  };
- loadProfile=async()=>{
-  if(!this.props.storage)return;
+ private loadProfileForUser=async(userId:string,storageKey:string)=>{
+  const storage=this.props.storage;
+  if(!storage){
+   if(this.activeAuthUserId===userId){
+    this.profileLoadedUserId=userId;
+    this.setState({profileReady:true,screen:'interests'});
+   }
+   return;
+  }
   try{
-   const value=await this.props.storage.read('profile-v1');
-   if(!this.mounted)return;
+   const value=await storage.read(storageKey);
+   if(!this.mounted||this.activeAuthUserId!==userId)return;
+   this.profileLoadedUserId=userId;
    const profile=value?parseLocalProfile(value):null;
    if(profile){
     this.savedProfile=profile;
     this.profileSnapshot=JSON.stringify(profile);
-    this.setState({profileReady:true});
-   }else this.setState({profileReady:true});
+    this.setState({...profile,profileReady:true,screen:'home'});
+   }else this.setState({profileReady:true,screen:'interests'});
   }catch{
-   if(this.mounted)this.setState({profileReady:true,storageError:true});
+   if(this.mounted&&this.activeAuthUserId===userId){
+    this.profileLoadedUserId=userId;
+    this.setState({profileReady:true,storageError:true,screen:'interests'});
+   }
   }
+ };
+ private activateAuthUser=(user:ElsewhereAuthUser)=>{
+  if(this.activeAuthUserId===user.id)return;
+  this.activeAuthUserId=user.id;
+  this.profileLoadedUserId=null;
+  this.profileStorageKey=`profile-v1-${user.id}`;
+  this.profileSnapshot='';
+  this.savedProfile=null;
+  this.profileQueue=Promise.resolve();
+  this.setState({
+   ...fresh(),
+   ...initialCalendarState,
+   screen:'interests',
+   email:user.email??'',
+   pw:'',
+   profileReady:!this.props.storage,
+   authMode:'signIn',
+   firstName:user.firstName,
+   lastName:user.lastName,
+   confirmPassword:'',
+   authBusy:false,
+   authError:'',
+   authNotice:'',
+   resetRequestError:'',
+  });
+  void this.loadProfileForUser(user.id,this.profileStorageKey);
+ };
+ private deactivateAuthUser=()=>{
+  if(!this.activeAuthUserId)return;
+  this.activeAuthUserId=null;
+  this.profileLoadedUserId=null;
+  this.profileStorageKey='profile-v1';
+  this.profileSnapshot='';
+  this.savedProfile=null;
+  this.setState({
+   ...fresh(),
+   ...initialCalendarState,
+   screen:'login',
+   profileReady:true,
+   authMode:'signIn',
+   firstName:'',
+   lastName:'',
+   confirmPassword:'',
+   authBusy:false,
+   authError:'',
+   authNotice:'',
+   resetRequestError:'',
+  });
  };
  saveProfile=()=>{
   const storage=this.props.storage;
-  if(!storage||!this.state.profileReady||['login','interests','onFriends'].includes(this.state.screen))return;
+  if(!storage||!this.state.profileReady||!this.activeAuthUserId||this.profileLoadedUserId!==this.activeAuthUserId||['login','interests','onFriends'].includes(this.state.screen))return;
   const profile=localProfile(this.state);
   const snapshot=JSON.stringify(profile);
   if(snapshot===this.profileSnapshot)return;
   this.savedProfile=profile;
   this.profileSnapshot=snapshot;
-  this.profileQueue=this.profileQueue.then(()=>storage.write('profile-v1',snapshot)).catch(()=>{
+  const storageKey=this.profileStorageKey;
+  this.profileQueue=this.profileQueue.then(()=>storage.write(storageKey,snapshot)).catch(()=>{
    if(this.mounted)this.setState({storageError:true});
   });
  };
@@ -211,6 +290,10 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,Elsewhe
   }
  };
  componentDidUpdate(previousProps:ElsewhereProps,previous:ElsewhereViewState){
+  if(this.props.authUser?.id!==previousProps.authUser?.id){
+   if(this.props.authUser)this.activateAuthUser(this.props.authUser);
+   else this.deactivateAuthUser();
+  }
   const browsing=this.state.screen==='home'||this.state.screen==='discover';
   const wasBrowsing=previous.screen==='home'||previous.screen==='discover';
   if(browsing&&!wasBrowsing){
@@ -339,25 +422,97 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,Elsewhe
   const weather=this.state.weather;
   return weather?<T size={12} line={18} color={C.mute}>{weather.temperature}°F · {weather.condition}</T>:null;
  }
- signIn=()=>this.setState(state=>{
-  const next=reduce(state,{type:'login'});
-  if(next.screen==='interests'&&this.savedProfile)return {...state,...next,...this.savedProfile,screen:'home'};
-  return {...state,...next};
- });
- renderLogin(){const s=this.state;return <>
+ signIn=async()=>{
+  if(this.state.authBusy)return;
+  const email=this.state.email.trim();
+  if(!/^\S+@\S+\.\S+$/.test(email)){this.setState({authError:'Enter a valid email address.',authNotice:''});return;}
+  if(!this.state.pw){this.setState({authError:'Enter your password.',authNotice:''});return;}
+  if(!this.props.onSignIn){this.setState({authError:'Sign-in is unavailable. Configure Supabase first.'});return;}
+  this.setState({authBusy:true,authError:'',authNotice:''});
+  try{
+   const user=await this.props.onSignIn(email,this.state.pw);
+   this.activateAuthUser(user);
+  }catch(error){
+   this.setState({authError:error instanceof Error?error.message:'Could not sign in.'});
+  }finally{
+   if(this.mounted)this.setState({authBusy:false});
+  }
+ };
+ signUp=async()=>{
+  if(this.state.authBusy)return;
+  const firstName=this.state.firstName.trim(),lastName=this.state.lastName.trim(),email=this.state.email.trim(),password=this.state.pw;
+  if(!firstName||!lastName){this.setState({authError:'Enter your first and last name.',authNotice:''});return;}
+  if(!/^\S+@\S+\.\S+$/.test(email)){this.setState({authError:'Enter a valid email address.',authNotice:''});return;}
+  if(!password){this.setState({authError:'Enter a password.',authNotice:''});return;}
+  if(password!==this.state.confirmPassword){this.setState({authError:'The passwords do not match.',authNotice:''});return;}
+  if(!this.props.onSignUp){this.setState({authError:'Account creation is unavailable. Configure Supabase first.'});return;}
+  this.setState({authBusy:true,authError:'',authNotice:''});
+  try{
+   const result=await this.props.onSignUp(firstName,lastName,email,password);
+   if(result.user)this.activateAuthUser(result.user);
+   else if(result.requiresEmailConfirmation){
+    this.setState({
+     authMode:'signIn',
+     firstName:'',
+     lastName:'',
+     pw:'',
+     confirmPassword:'',
+     authNotice:'Account created. Check your email to confirm your address, then sign in.',
+    });
+   }else throw new Error('Supabase did not return an account. Please try again.');
+  }catch(error){
+   this.setState({authError:error instanceof Error?error.message:'Could not create your account.'});
+  }finally{
+   if(this.mounted)this.setState({authBusy:false});
+  }
+ };
+ sendPasswordReset=async()=>{
+  const email=this.state.resetEmail.trim();
+  if(!/^\S+@\S+\.\S+$/.test(email)){this.setState({resetError:true,resetRequestError:''});return;}
+  if(!this.props.onResetPassword){this.setState({resetRequestError:'Password reset is unavailable. Configure Supabase first.'});return;}
+  this.setState({resetRequestError:''});
+  try{
+   await this.props.onResetPassword(email);
+   this.send({type:'closeSheet'});
+   this.send({type:'toast',message:'If an account exists for that email, a password reset link has been sent.'});
+  }catch(error){
+   this.setState({resetRequestError:error instanceof Error?error.message:'Could not send the password reset email.'});
+  }
+ };
+ signOut=async()=>{
+  try{
+   if(!this.props.onSignOut)throw new Error('Sign-out is unavailable.');
+   await this.props.onSignOut();
+   this.deactivateAuthUser();
+  }catch(error){
+   this.setState({authError:error instanceof Error?error.message:'Could not sign out.'});
+  }
+ };
+ renderLogin(){const s=this.state,signUp=s.authMode==='signUp';return <>
   <Brand/>
-  <Heading title="Good to see you again." sub="Make free time feel less routine." subSize={15} subLine={22}/>
+  <Heading title={signUp?'Create your account':'Good to see you again.'} sub={signUp?'Save your profile and pick up where you left off.':'Make free time feel less routine.'} subSize={15} subLine={22}/>
   <Picture id="f8f428" height={144} radius={24} label="Friends out exploring"/>
-  {!s.profileReady?<T color={C.mute}>Loading your preferences…</T>:<>
+  {this.props.authLoading?<T color={C.mute}>Checking your account…</T>:<>
   <Card style={{borderRadius:24,padding:16,gap:8,marginBottom:16}}>
+   {signUp?<>
+    <T size={12} line={17} weight="bold" color={C.mute}>First name</T>
+    <Field value={s.firstName} onChangeText={value=>this.setState({firstName:value,authError:''})} placeholder="First name" autoCapitalize="words" autoCorrect={false} autoComplete="given-name" accessibilityLabel="First name" testID="first-name"/>
+    <T size={12} line={17} weight="bold" color={C.mute} style={{marginTop:4}}>Last name</T>
+    <Field value={s.lastName} onChangeText={value=>this.setState({lastName:value,authError:''})} placeholder="Last name" autoCapitalize="words" autoCorrect={false} autoComplete="family-name" accessibilityLabel="Last name" testID="last-name"/>
+   </>:null}
    <T size={12} line={17} weight="bold" color={C.mute}>Email</T>
-   <Field icon="mail" value={s.email} onChangeText={this.input('email')} placeholder="you@example.com" keyboardType="email-address" autoCapitalize="none" autoCorrect={false} autoComplete="email" accessibilityLabel="Email" testID="email"/>
+   <Field icon="mail" value={s.email} onChangeText={value=>this.setState({email:value,authError:'',authNotice:''})} placeholder="you@example.com" keyboardType="email-address" autoCapitalize="none" autoCorrect={false} autoComplete="email" accessibilityLabel="Email" testID="email"/>
    <T size={12} line={17} weight="bold" color={C.mute} style={{marginTop:4}}>Password</T>
-   <Field icon="lock" value={s.pw} onChangeText={this.input('pw')} placeholder="••••••••" secureTextEntry={!s.showPw} autoCapitalize="none" autoCorrect={false} autoComplete="current-password" accessibilityLabel="Password" testID="password" onSubmitEditing={this.signIn} returnKeyType="go" right={<Tap label={s.showPw?'Hide password':'Show password'} onPress={this.action('togglePw')}><Icon name={s.showPw?'eye':'eye-off'} size={18} color={C.mute}/></Tap>}/>
-   {s.loginErr?<ErrorMessage>{s.loginErr}</ErrorMessage>:null}
-   <Link onPress={this.action('forgot')} style={{marginTop:2,alignSelf:'flex-start'}}>Forgot password?</Link>
+   <Field icon="lock" value={s.pw} onChangeText={value=>this.setState({pw:value,authError:''})} placeholder="••••••••" secureTextEntry={!s.showPw} autoCapitalize="none" autoCorrect={false} autoComplete={signUp?'new-password':'current-password'} accessibilityLabel="Password" testID="password" onSubmitEditing={()=>void(signUp?this.signUp():this.signIn())} returnKeyType="go" right={<Tap label={s.showPw?'Hide password':'Show password'} onPress={this.action('togglePw')}><Icon name={s.showPw?'eye':'eye-off'} size={18} color={C.mute}/></Tap>}/>
+   {signUp?<><T size={12} line={17} weight="bold" color={C.mute} style={{marginTop:4}}>Confirm password</T><Field icon="lock" value={s.confirmPassword} onChangeText={value=>this.setState({confirmPassword:value,authError:''})} placeholder="Re-enter your password" secureTextEntry={!s.showPw} autoCapitalize="none" autoCorrect={false} autoComplete="new-password" accessibilityLabel="Confirm password" testID="confirm-password"/></>:null}
+   {s.authError?<ErrorMessage>{s.authError}</ErrorMessage>:null}
+   {s.authNotice?<T size={13} line={18} color={C.plum} accessibilityLiveRegion="polite">{s.authNotice}</T>:null}
+   {this.props.authSetupError?<T size={12} line={17} color={C.mute}>{this.props.authSetupError}</T>:null}
+   {!signUp?<Link onPress={this.action('forgot')} style={{marginTop:2,alignSelf:'flex-start'}}>Forgot password?</Link>:null}
   </Card>
-  <Col gap={12}><Button onPress={this.signIn}>Sign in</Button><Button ghost onPress={this.action('signup')}>Create an account</Button></Col>
+  {signUp
+   ?<Col gap={12}><Button onPress={()=>void this.signUp()}>{s.authBusy?'Creating account…':'Create account'}</Button><Link onPress={()=>this.setState({authMode:'signIn',authError:'',authNotice:'',pw:'',confirmPassword:''})} style={{alignSelf:'center'}}>Already have an account? Sign in</Link></Col>
+   :<Col gap={12}><Button onPress={()=>void this.signIn()}>{s.authBusy?'Signing in…':'Sign in'}</Button><Button ghost onPress={()=>this.setState({authMode:'signUp',authError:'',authNotice:'',pw:'',confirmPassword:''})}>Create an account</Button></Col>}
   </>}
  </>;}
  renderInterests(edit=false){const s=this.state,selected=edit?s.intDraft:s.interests;return <>
@@ -583,7 +738,7 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,Elsewhe
  </>;}
  renderProfile(){const s=this.state,st=visitStats(s),recent=[...s.visits].reverse(),srow:ViewStyle={paddingVertical:12};return <>
   <Brand/>
-  <Row><Avatar id="you" size={60}/><Col gap={0} style={{minWidth:0,flex:1}}><T accessibilityRole="header" size={26} line={32} weight="semibold" color={C.plum} style={{letterSpacing:-.45}}>{displayName(s)}</T><T size={13} line={18} color={C.mute}>{s.email||'On this device'}</T></Col></Row>
+  <Row><Avatar id="you" size={60}/><Col gap={0} style={{minWidth:0,flex:1}}><T accessibilityRole="header" size={26} line={32} weight="semibold" color={C.plum} style={{letterSpacing:-.45}}>{this.props.authUser?.firstName||displayName(s)}</T><T size={13} line={18} color={C.mute}>{s.email||'On this device'}</T></Col></Row>
   <Col gap={10}><H2>Calendar</H2><Card style={{paddingVertical:4,paddingHorizontal:12}}>
    <Row style={srow}><BubbleIcon icon="calendar" size={36} iconSize={18}/>
     <Col gap={0} style={{flex:1}}><T size={14} weight="bold">My availability</T><T size={12} color={C.mute}>{availabilityLabel(s.availability)}</T></Col>
@@ -612,7 +767,7 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,Elsewhe
   </Col>
   <Col gap={10}><Row style={{justifyContent:'space-between'}}><H2>Interests</H2><Link onPress={this.action('editInterests')}>Edit</Link></Row><Card style={{flexDirection:'row',flexWrap:'wrap',gap:8}}>{s.interests.length?s.interests.map(n=>{const icon=INTERESTS.find(x=>x[0]===n)?.[1]||'sparkles';return <Row key={n} gap={6} style={{height:30,paddingHorizontal:10,borderRadius:15,backgroundColor:C.blush2}}><Icon name={icon} size={14} color={C.plum}/><T size={12} line={16} weight="bold" color={C.plum}>{n}</T></Row>}):<T size={13} line={18} color={C.mute}>No interests yet. Add a few so picks fit you.</T>}</Card></Col>
   {s.storageError?<T size={13} color={C.mute}>Device storage unavailable. Changes may not persist.</T>:null}
-  <Col gap={10}><H2>Settings</H2><Card style={{paddingVertical:4,paddingHorizontal:12}}><Row style={srow}><T size={14} line={19} weight="bold" style={{flex:1}}>Free-time nudges</T><Toggle on={s.notif} label="Free-time nudges" onPress={()=>this.send({type:'toggle',field:'notif'})}/></Row><Row style={{...srow,borderTopWidth:1,borderTopColor:C.blush}}><Tap onPress={()=>this.send({type:'tab',screen:'budget'})} style={{flex:1}}><T size={14} line={19} weight="bold">Spending budget</T></Tap><T size={13} line={18} color={C.mute}>Set by category</T></Row></Card><Button ghost icon="log-out" onPress={this.action('logout')}>Return to welcome</Button></Col>
+  <Col gap={10}><H2>Settings</H2><Card style={{paddingVertical:4,paddingHorizontal:12}}><Row style={srow}><T size={14} line={19} weight="bold" style={{flex:1}}>Free-time nudges</T><Toggle on={s.notif} label="Free-time nudges" onPress={()=>this.send({type:'toggle',field:'notif'})}/></Row><Row style={{...srow,borderTopWidth:1,borderTopColor:C.blush}}><Tap onPress={()=>this.send({type:'tab',screen:'budget'})} style={{flex:1}}><T size={14} line={19} weight="bold">Spending budget</T></Tap><T size={13} line={18} color={C.mute}>Set by category</T></Row></Card>{s.authError?<ErrorMessage>{s.authError}</ErrorMessage>:null}<Button ghost icon="log-out" onPress={()=>void this.signOut()}>Sign out</Button></Col>
  </>;}
  renderSheet(){const s=this.state;if(!s.sheet)return null;return <View accessibilityViewIsModal style={{position:'absolute',top:0,left:0,right:0,bottom:0,justifyContent:'flex-end',zIndex:15}}><Pressable onPress={this.action('closeSheet')} accessibilityRole="button" accessibilityLabel="Close dialog" style={{position:'absolute',top:0,left:0,right:0,bottom:0,backgroundColor:'rgba(41,37,36,.35)'}}/><Col gap={14} style={{backgroundColor:C.bg,borderTopLeftRadius:24,borderTopRightRadius:24,padding:20,paddingBottom:20+(this.props.bottomInset??0)}}>
   {s.sheet==='filters'?<>
@@ -632,9 +787,9 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,Elsewhe
     </Row>
    </Col>
    <Row gap={10}><Button ghost style={{flex:1,width:undefined}} onPress={this.action('clearFilters')}>Clear</Button><Button style={{flex:2,width:undefined}} onPress={this.action('closeSheet')}>Show {visiblePlaces(s).length} places</Button></Row>
-  </>:<><H2>Reset your password</H2><T color={C.mute}>We'll email a reset link to the address below.</T><Field icon="mail" value={s.resetEmail} onChangeText={this.input('resetEmail')} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} placeholder="you@example.com" accessibilityLabel="Reset email"/>{s.resetError?<ErrorMessage>Enter a valid email address.</ErrorMessage>:null}<Button onPress={this.action('sendReset')}>Send reset link</Button></>}
+  </>:<><H2>Reset your password</H2><T color={C.mute}>We'll email a reset link to the address below.</T><Field icon="mail" value={s.resetEmail} onChangeText={value=>this.setState({resetEmail:value,resetRequestError:''})} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} placeholder="you@example.com" accessibilityLabel="Reset email"/>{s.resetError?<ErrorMessage>Enter a valid email address.</ErrorMessage>:null}{s.resetRequestError?<ErrorMessage>{s.resetRequestError}</ErrorMessage>:null}<Button onPress={()=>void this.sendPasswordReset()}>Send reset link</Button></>}
  </Col></View>;}
- renderScreen(){switch(this.state.screen){case 'login':return this.renderLogin();case 'interests':return this.renderInterests();case 'editInterests':return this.renderInterests(true);case 'onFriends':return this.renderOnFriends();case 'home':return this.renderHome();case 'discover':return this.renderDiscover();case 'explore':return this.renderExplore();case 'hangout':return this.renderHangout();case 'availability':return this.renderAvailability();case 'hangCircles':return this.renderHangCircles();case 'match':return this.renderMatch();case 'noMatch':return this.renderNoMatch();case 'meetup':return this.renderMeetup();case 'confirmed':return this.renderConfirmed();case 'budget':return this.renderBudget();case 'editBudget':return this.renderEditBudget();case 'budgetDone':return this.renderBudgetOverview(true);case 'friends':return this.renderFriends();case 'circles':return this.renderCircles();case 'editCircle':return this.renderEditCircle();case 'circlesDone':return this.renderCirclesDone();case 'profile':return this.renderProfile();}}
+ renderScreen(){switch(this.state.screen){case 'login':return this.renderLogin();case 'interests':return this.props.authUser&&!this.state.profileReady?<T color={C.mute}>Loading your preferences…</T>:this.renderInterests();case 'editInterests':return this.renderInterests(true);case 'onFriends':return this.renderOnFriends();case 'home':return this.renderHome();case 'discover':return this.renderDiscover();case 'explore':return this.renderExplore();case 'hangout':return this.renderHangout();case 'availability':return this.renderAvailability();case 'hangCircles':return this.renderHangCircles();case 'match':return this.renderMatch();case 'noMatch':return this.renderNoMatch();case 'meetup':return this.renderMeetup();case 'confirmed':return this.renderConfirmed();case 'budget':return this.renderBudget();case 'editBudget':return this.renderEditBudget();case 'budgetDone':return this.renderBudgetOverview(true);case 'friends':return this.renderFriends();case 'circles':return this.renderCircles();case 'editCircle':return this.renderEditCircle();case 'circlesDone':return this.renderCirclesDone();case 'profile':return this.renderProfile();}}
  render(){const s=this.state,opt=BODY[s.screen]||{top:12,gap:16},tab=activeTab(s),bottom=this.props.bottomInset??0,checking=s.screen==='match'&&s.matching;return <View testID="elsewhere-app" style={{flex:1,backgroundColor:C.bg,paddingTop:this.props.topInset??0}}>
 <StatusBar barStyle="dark-content"/>
   <KeyboardAvoidingView style={{flex:1}} behavior={Platform.OS==='ios'?'padding':undefined}>

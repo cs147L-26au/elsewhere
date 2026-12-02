@@ -69,7 +69,7 @@ export function planLocation(plan:Plan){
 }
 export interface State {
  venues:Partial<Record<PlaceId,Place>>; nearbyIds:PlaceId[]|null; weather:Weather|null;
- screen:Screen;hist:Screen[]; email:string;pw:string;showPw:boolean;loginErr:string;
+ screen:Screen;hist:Screen[]; email:string;pw:string;showPw:boolean;
  interests:string[];intErr:boolean;onboardFriends:PersonId[];friendQ:string;addMode:boolean;
  importedContacts:Partial<Record<PersonId,string>>;friends:PersonId[];circles:Circle[];place:PlaceId;mapQ:string;filter:{price:Price[];walk:number;maxPrice?:number;accessibleOnly:boolean};
  availability:Availability;availabilityDraft:Availability;availabilityFrom:'profile'|'outing';availabilityError:string;visitSpend:string;
@@ -85,7 +85,7 @@ export interface State {
 export function fresh():State {return {
 venues:{},nearbyIds:null,weather:null,
  budgetPrefs: { ...DEFAULT_BUDGET_PREFS },
- screen:'login',hist:[],email:'',pw:'',showPw:false,loginErr:'',
+ screen:'login',hist:[],email:'',pw:'',showPw:false,
  interests:[],intErr:false,onboardFriends:[],friendQ:'',addMode:false,
  importedContacts:{},
  friends:[],
@@ -212,7 +212,7 @@ export function visiblePlaces(s:State,includeStanfordPhotos=false){
 }
 export function activeTab(s:State):Tab|undefined {if(s.screen==='explore'){const prev=s.hist[s.hist.length-1];if(prev&&TAB_OF[prev])return TAB_OF[prev];}return TAB_OF[s.screen];}
 export type InputField='email'|'pw'|'friendQ'|'mapQ'|'circleQ'|'resetEmail'|'customText'|'visitSpend';
-export type SimpleAction = 'back'|'home'|'togglePw'|'login'|'signup'|'forgot'|'sendReset'|'toFriends'|'toMap'|'editInterests'|'saveInterests'|'friendsAdd'|'filters'|'closeSheet'|'clearFilters'|'plan'|'hangContinue'|'findMatch'|'finishMatch'|'goSolo'|'otherCircle'|'notifyMe'|'confirmMeetup'|'budget'|'editBudget'|'custom'|'saveBudget'|'circles'|'friendsTab'|'saveCircle'|'logout'|'clearToast'|'editAvailability'|'saveAvailability';
+export type SimpleAction = 'back'|'home'|'togglePw'|'forgot'|'toFriends'|'toMap'|'editInterests'|'saveInterests'|'friendsAdd'|'filters'|'closeSheet'|'clearFilters'|'plan'|'hangContinue'|'findMatch'|'finishMatch'|'goSolo'|'otherCircle'|'notifyMe'|'confirmMeetup'|'budget'|'editBudget'|'custom'|'saveBudget'|'circles'|'friendsTab'|'saveCircle'|'logout'|'clearToast'|'editAvailability'|'saveAvailability';
 export type Action = {type:SimpleAction}|{type:'selectPhoneContact';contact:PhoneContact}|{type:'availabilityInput';field:'date'|'time';value:string}|{type:'availabilityMinutes'|'maxPrice';value:number}|{type:'removeFriend';id:PersonId}|{type:'budgetTier';category:BudgetInterest;value:BudgetTier}|{type:'input';field:InputField;value:string}|{type:'go';screen:Screen}|{type:'tab';screen:Tab}|{type:'place';id:PlaceId}|{type:'interest'|'draftInterest';value:string}|{type:'onboardFriend'|'circleMember';id:PersonId}|{type:'finishOnboard';skip?:boolean}|{type:'mode';value:'solo'|'friends'}|{type:'hangCircle'|'editCircle';id:CircleId}|{type:'frequency';value:Frequency}|{type:'preset'|'step'|'walk';value:number}|{type:'calendarAdded';value:number}|{type:'price';value:Price}|{type:'accessibility';value:boolean}|{type:'mapView';value:'map'|'list'}|{type:'toggle';field:'notif'}|{type:'toast';message:string};
 const flip=<T,>(a:T[],v:T):T[]=>a.includes(v)?a.filter(x=>x!==v):[...a,v];
 function enter(s:State,screen:Screen,replace=false){if(!replace&&s.screen!==screen)s.hist.push(s.screen);s.screen=screen;s.sheet=null;s.toast='';if(screen!=='match')s.matching=false;}
@@ -282,7 +282,7 @@ export function reduce(state:State,a:Action):State {
  const {venues,nearbyIds,weather,...editable}=state;
  const s:State={...JSON.parse(JSON.stringify(editable)),venues,nearbyIds,weather};
  switch(a.type){
- case 'input':s[a.field]=a.value;if(a.field==='email'||a.field==='pw')s.loginErr='';if(a.field==='resetEmail')s.resetError=false;if(a.field==='customText'){s.draft=parseMoney(a.value);s.budErr=false;}if(a.field==='visitSpend')s.availabilityError='';break;
+ case 'input':s[a.field]=a.value;if(a.field==='resetEmail')s.resetError=false;if(a.field==='customText'){s.draft=parseMoney(a.value);s.budErr=false;}if(a.field==='visitSpend')s.availabilityError='';break;
  case 'go':enter(s,a.screen);break;
  case 'tab':root(s,a.screen);break;
  case 'back':
@@ -294,10 +294,7 @@ export function reduce(state:State,a:Action):State {
   s.screen=s.hist.pop()||'home';s.sheet=null;s.matching=false;break;
  case 'home':root(s,'home');break;
  case 'togglePw':s.showPw=!s.showPw;break;
- case 'login':if(!/^\S+@\S+\.\S+$/.test(s.email.trim())){s.loginErr='Enter a valid email address.';break;}if(!s.pw){s.loginErr='Enter your password.';break;}s.email=s.email.trim();s.pw='';s.loginErr='';s.hist=[];enter(s,'interests');break;
- case 'signup':s.pw='';s.loginErr='';enter(s,'interests');break;
  case 'forgot':s.sheet='forgot';s.resetEmail=s.email;s.resetError=false;break;
- case 'sendReset':if(!/^\S+@\S+\.\S+$/.test(s.resetEmail.trim())){s.resetError=true;break;}s.email=s.resetEmail.trim();s.sheet=null;notify(s,'Prototype only · no reset email is sent.');break;
  case 'interest':s.interests=flip(s.interests,a.value);s.intErr=false;break;
  case 'draftInterest':s.intDraft=flip(s.intDraft,a.value);s.intErr=false;break;
  case 'toFriends':if(!s.interests.length){s.intErr=true;break;}s.intErr=false;s.addMode=false;enter(s,'onFriends');break;

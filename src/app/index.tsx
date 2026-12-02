@@ -13,12 +13,16 @@ import {deviceStorage} from '../elsewhere/deviceStorage';
 import {C} from '../elsewhere/theme';
 import {pickPhoneContact} from '../elsewhere/contacts';
 import {revokeGoogleToken} from '../elsewhere/googleCalendar';
+import {elsewhereAuthUser,supabase,type ElsewhereAuthUser} from '../elsewhere/supabase';
 
 WebBrowser.maybeCompleteAuthSession();
 
 function Screen(){
  const insets=useSafeAreaInsets();
  const [loaded,error]=useFonts({DMSans_400Regular,DMSans_500Medium,DMSans_600SemiBold,DMSans_700Bold,DMSerifDisplay_400Regular});
+ const [authUser,setAuthUser]=useState<ElsewhereAuthUser|null>(null);
+ const [authLoading,setAuthLoading]=useState(true);
+ const [authSetupError,setAuthSetupError]=useState('');
  const [googleToken,setGoogleToken]=useState<string|null>(null);
  const [googleAuthError,setGoogleAuthError]=useState('');
  const {googleIosClientId:iosClientId,googleIosRedirectUri:iosRedirectUri}=Constants.expoConfig?.extra??{};
@@ -38,6 +42,36 @@ function Screen(){
     :'https://www.googleapis.com/auth/calendar.events',
   ],
  });
+
+ useEffect(()=>{
+  if(!supabase){
+   setAuthSetupError('Add your Supabase project URL and public anon key to .env to enable accounts.');
+   setAuthLoading(false);
+   return;
+  }
+  let active=true;
+  const {data:{subscription}}=supabase.auth.onAuthStateChange((_event,session)=>{
+   if(active){
+    setAuthUser(session?.user?elsewhereAuthUser(session.user):null);
+    setAuthLoading(false);
+   }
+  });
+  void supabase.auth.getSession().then(({data,error:sessionError})=>{
+   if(!active)return;
+   if(sessionError)setAuthSetupError(sessionError.message);
+   setAuthUser(data.session?.user?elsewhereAuthUser(data.session.user):null);
+   setAuthLoading(false);
+  }).catch(sessionError=>{
+   if(active){
+    setAuthSetupError(sessionError instanceof Error?sessionError.message:'Could not restore your sign-in session.');
+    setAuthLoading(false);
+   }
+  });
+  return ()=>{
+   active=false;
+   subscription.unsubscribe();
+  };
+ },[]);
 
  useEffect(() => {
   if(response?.type==='success'){
@@ -59,6 +93,41 @@ function Screen(){
    onPickPhoneContact={Platform.OS==='ios'||Platform.OS==='android'?pickPhoneContact:undefined}
    topInset={insets.top}
    bottomInset={insets.bottom}
+   authUser={authUser}
+   authLoading={authLoading}
+   authSetupError={authSetupError}
+   onSignIn={async(email,password)=>{
+    if(!supabase)throw new Error('Add your Supabase project URL and public anon key to .env to enable accounts.');
+    const {data,error:signInError}=await supabase.auth.signInWithPassword({email,password});
+    if(signInError)throw new Error(signInError.message);
+    if(!data.user)throw new Error('Supabase did not return a signed-in user.');
+    const user=elsewhereAuthUser(data.user);
+    setAuthUser(user);
+    return user;
+   }}
+   onSignUp={async(firstName,lastName,email,password)=>{
+    if(!supabase)throw new Error('Add your Supabase project URL and public anon key to .env to enable accounts.');
+    const {data,error:signUpError}=await supabase.auth.signUp({
+     email,
+     password,
+     options:{data:{first_name:firstName,last_name:lastName}},
+    });
+    if(signUpError)throw new Error(signUpError.message);
+    const user=data.session&&data.user?elsewhereAuthUser(data.user):null;
+    if(user)setAuthUser(user);
+    return {user,requiresEmailConfirmation:!data.session};
+   }}
+   onResetPassword={async(email)=>{
+    if(!supabase)throw new Error('Add your Supabase project URL and public anon key to .env to enable password reset.');
+    const {error:resetError}=await supabase.auth.resetPasswordForEmail(email);
+    if(resetError)throw new Error(resetError.message);
+   }}
+   onSignOut={async()=>{
+    if(!supabase)throw new Error('Supabase is not configured.');
+    const {error:signOutError}=await supabase.auth.signOut();
+    if(signOutError)throw new Error(signOutError.message);
+    setAuthUser(null);
+   }}
    googleToken={googleToken}
    googleAuthConfigured={googleAuthConfigured}
    googleAuthError={googleAuthError}

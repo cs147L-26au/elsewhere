@@ -128,6 +128,19 @@ npx expo-doctor@latest
 
 Keep passwords, signing files, and server-side keys out of the repository.
 
+## Supabase accounts
+
+Create a Supabase project and enable **Authentication → Providers → Email**.
+Copy the project's URL and public anon key from **Project Settings → API** into
+your local `.env` file using the names in `.env.example`, then restart Expo.
+The app creates users with email and password; first and last names are saved
+as Supabase Auth user metadata. If email confirmation is enabled, new users
+must confirm their address before signing in. The app also supports password
+reset email requests. Never put a `service_role` key in the app.
+
+No extra database table is needed for account creation. Personal app preferences
+are still stored locally on the device, separately for each signed-in account.
+
 ## Availability and budgets
 
 Open **Profile → Calendar → My availability → Edit** to enter a date, start time, and duration. The outing flow also lets you set a time and optionally enter planned spending before you confirm. Availability and confirmed plans are saved on the device when local storage is available.
