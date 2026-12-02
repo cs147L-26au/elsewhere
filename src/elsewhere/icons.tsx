@@ -39,6 +39,7 @@ const paths = {
 "share-2": <><Circle cx="18" cy="5" r="3" /><Circle cx="6" cy="12" r="3" /><Circle cx="18" cy="19" r="3" /><Line x1="8.59" x2="15.42" y1="13.51" y2="17.49" /><Line x1="15.41" x2="8.59" y1="6.51" y2="10.49" /></>,
 "message-circle": <><Path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z" /></>,
 "log-out": <><Path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><Polyline points="16 17 21 12 16 7" /><Line x1="21" x2="9" y1="12" y2="12" /></>,
+"accessibility": <><Circle cx="16" cy="4" r="1" /><Path d="m18 19 1-7-6 1" /><Path d="m5 8 3-3 5.5 3-2.36 3.5" /><Path d="M4.24 14.5a5 5 0 0 0 6.88 6" /><Path d="M13.76 17.5a5 5 0 0 0-6.88-6" /></>,
 };
 export type IconName = keyof typeof paths;
 export function Icon({name, size=18, color=C.ink, strokeWidth=2}: {name: IconName; size?: number; color?: string; strokeWidth?: number}) {
