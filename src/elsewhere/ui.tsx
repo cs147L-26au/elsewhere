@@ -38,7 +38,12 @@ export function Button({children,onPress,ghost=false,icon,style,label}:UIChildre
 }
 export function Link({children,onPress,size=13,style}:UIChildren&{onPress:()=>void;size?:number;style?:StyleProp<ViewStyle>}){return <Tap onPress={onPress} style={style}><T size={size} line={18} weight="bold" color={C.plum}>{children}</T></Tap>;}
 export function Picture({id,height,radius=12,style,label}: {id:string;height:number;radius?:number;style?:StyleProp<ImageStyle>;label?:string}){return <Image source={images[id]} resizeMode="cover" style={[{height,width:'100%',borderRadius:radius,backgroundColor:C.sand},style]} accessible={!!label} accessibilityLabel={label}/>;}
-export function Avatar({id,size=52,style}: {id:PersonId|'you';size?:number;style?:StyleProp<ImageStyle>}){return <Image source={images[id==='you'?'301ffc':PEOPLE[id].img]} resizeMode="cover" style={[{width:size,height:size,borderRadius:size/2,flexShrink:0},style]} accessible={false}/>;}
+export function Avatar({id,size=52,style}: {id:PersonId|'you';size?:number;style?:StyleProp<ImageStyle>}){
+ const imageKey=id==='you'?'301ffc':PEOPLE[id]?.img;
+ const frame={width:size,height:size,borderRadius:size/2,flexShrink:0};
+ if(imageKey)return <Image source={images[imageKey]} resizeMode="cover" style={[frame,style]} accessible={false}/>;
+ return <View accessible={false} style={[frame,{alignItems:'center',justifyContent:'center',backgroundColor:C.sage2},style as StyleProp<ViewStyle>]}><Icon name="user" size={size*.44}/></View>;
+}
 export function AvatarStack({members,size=32}: {members:PersonId[];size?:number}){return <Row gap={0}>{members.map((id,i)=><Avatar key={id} id={id} size={size} style={{marginLeft:i?-8:0,borderWidth:2,borderColor:C.card}}/>)}</Row>;}
 export function BubbleIcon({icon,size=44,color=C.ink,bg=C.sage,iconSize=20}: {icon:IconName;size?:number;color?:string;bg?:string;iconSize?:number}){return <View style={{width:size,height:size,borderRadius:size/2,backgroundColor:bg,alignItems:'center',justifyContent:'center',flexShrink:0}}><Icon name={icon} size={iconSize} color={color}/></View>;}
 export function Check({on,size=24}: {on:boolean;size?:number}){return <View style={{height:size,width:size,borderRadius:size/2,borderWidth:1,borderColor:on?C.pink:C.line,backgroundColor:on?C.pink:C.card,alignItems:'center',justifyContent:'center',flexShrink:0}}>{on?<Icon name="check" size={size===20?12:14} strokeWidth={2.5} color={C.ink2}/>:null}</View>;}

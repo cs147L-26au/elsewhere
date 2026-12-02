@@ -5,7 +5,7 @@ import {Icon,type IconName} from './icons';
 import {Avatar,AvatarStack,Badge,Brand,BubbleIcon,Button,Card,Check,Chip,Col,ErrorMessage,Field,H2,Heading,Link,Picture,Ring,Round,Row,Segments,T,Tap,Toggle,TierSlider,DollarSlider} from './ui';
 import {PRICE_DESCRIPTIONS,PRICE_LABELS,type BudgetInterest,type BudgetTier} from './pricing';
 import {DetailMap,VisitMap} from './maps';
-import {COST,FREQ,FREQUENCIES,INTERESTS,PEOPLE,PLACES,activeTab,availabilityLabel,budgetCalc,circle,circleOf,displayName,fresh,money,previewCircles,ranked,reason,reduce,visiblePlaces,visitStats,why,type Action,type SimpleAction,type Frequency,type Plan,type PersonId,type PlaceId,type Screen,type State,type Tab} from './model';
+import {COST,FREQ,FREQUENCIES,INTERESTS,PLACES,activeTab,availabilityLabel,budgetCalc,circle,circleOf,displayName,fresh,money,person,previewCircles,ranked,reason,reduce,visiblePlaces,visitStats,why,type Action,type SimpleAction,type Frequency,type Plan,type PhoneContact,type PersonId,type PlaceId,type Screen,type State,type Tab} from './model';
 
 import {addEventToGoogleCalendar,formatFreeSlot,getTodayFreeSlot,GoogleCalendarError} from './googleCalendar';
 
@@ -13,6 +13,7 @@ export interface ElsewhereProps {
  topInset?:number;
  bottomInset?:number;
  initialState?:State;
+ onPickPhoneContact?:()=>Promise<PhoneContact|null>;
  googleToken?:string|null;
  googleAuthConfigured?:boolean;
  googleAuthError?:string;
@@ -20,6 +21,9 @@ export interface ElsewhereProps {
  onDisconnectGoogle?:()=>void|Promise<void>;
 }
 interface ElsewhereViewState extends State {
+ keyboardVisible:boolean;
+ pickingContact:boolean;
+ contactPickerError:string;
  calendarStatus:string;
  calendarError:string;
  calendarLoading:boolean;
@@ -39,8 +43,9 @@ const BUDGET_CATEGORIES:{key:BudgetInterest;title:string;sub:string;icon:IconNam
  {key:'wellness',title:'Wellness',sub:'Self-care & relaxation',icon:'heart'},
 ];
 /** A native implementation of the 21 original demo screens. No HTML/WebView. */
-export default class ElsewhereApp extends React.Component<ElsewhereProps,ElsewhereViewState & {keyboardVisible:boolean}>{
- state:ElsewhereViewState & {keyboardVisible:boolean}={...(this.props.initialState??fresh()),...initialCalendarState,keyboardVisible:false};
+export default class ElsewhereApp extends React.Component<ElsewhereProps,ElsewhereViewState>{
+ state:ElsewhereViewState={...(this.props.initialState??fresh()),...initialCalendarState,keyboardVisible:false,pickingContact:false,contactPickerError:''};
+ private contactPickerRequest=0;
  private calendarSession=0;
  private availabilityRequest=0;
  private postingCalendarEvent=false;
@@ -62,14 +67,32 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,Elsewhe
   this.keyboardSubscriptions.forEach(subscription=>subscription.remove());
   clearTimeout(this.matchTimer);
   clearTimeout(this.toastTimer);
+  this.contactPickerRequest++;
   this.calendarSession++;
   this.availabilityRequest++;
  }
+ pickContact=async()=>{
+  if(!this.props.onPickPhoneContact||this.state.pickingContact)return;
+  const request=++this.contactPickerRequest;
+  this.setState({pickingContact:true,contactPickerError:''});
+  try{
+   const contact=await this.props.onPickPhoneContact();
+   if(contact&&request===this.contactPickerRequest)this.send({type:'selectPhoneContact',contact});
+  }catch(error){
+   if(request===this.contactPickerRequest)this.setState({contactPickerError:error instanceof Error?error.message:'Could not open your contacts.'});
+  }finally{
+   if(request===this.contactPickerRequest)this.setState({pickingContact:false});
+  }
+ };
  componentDidUpdate(previousProps:ElsewhereProps,previous:ElsewhereViewState){
   if(this.state.matching&&!previous.matching){clearTimeout(this.matchTimer);this.matchTimer=setTimeout(()=>this.send({type:'finishMatch'}),1400);}
   if(!this.state.matching&&previous.matching)clearTimeout(this.matchTimer);
   if(this.state.toastSerial!==previous.toastSerial){clearTimeout(this.toastTimer);if(this.state.toast){AccessibilityInfo.announceForAccessibility(this.state.toast);this.toastTimer=setTimeout(()=>this.send({type:'clearToast'}),2600);}}
 
+  if(previous.screen==='onFriends'&&this.state.screen!=='onFriends'){
+   this.contactPickerRequest++;
+   if(this.state.pickingContact||this.state.contactPickerError)this.setState({pickingContact:false,contactPickerError:''});
+  }
   if(this.props.googleToken!==previousProps.googleToken){
    this.calendarSession++;
    this.availabilityRequest++;
@@ -174,12 +197,24 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,Elsewhe
   <View style={{flex:1}}/>
   {edit?<Button onPress={this.action('saveInterests')}>Save interests</Button>:<Col gap={12}>{s.intErr?<ErrorMessage>Pick at least one interest to continue.</ErrorMessage>:<T size={13} line={20} color={C.mute}>{s.interests.length?s.interests.length+' selected. ':''}You can change these later.</T>}<Button onPress={this.action('toFriends')}>Continue → Choose Friends</Button></Col>}
  </>;}
- renderOnFriends(){const s=this.state,q=s.friendQ.toLowerCase(),list=(['maya','jess','alex','sophie'] as PersonId[]).filter(k=>PEOPLE[k].name.toLowerCase().includes(q)&&!s.friends.includes(k));return <>
+ renderOnFriends(){
+  const s=this.state,q=s.friendQ.toLowerCase();
+  const demos:PersonId[]=s.contactsSynced?['maya','jess','alex','sophie']:[];
+  const phoneContacts=Object.keys(s.importedContacts??{}) as PersonId[];
+  const list=[...phoneContacts,...demos].filter(id=>person(s,id).name.toLowerCase().includes(q)&&!s.friends.includes(id));
+  const showList=s.contactsSynced||phoneContacts.some(id=>!s.friends.includes(id));
+  return <>
   <Brand right={this.backButton()}/>
   <Heading title="Better with friends." sub="Add people you'd be open to exploring with."/>
-  <Card style={{gap:12}}><Row gap={12}><BubbleIcon icon="users"/><Col gap={4} style={{flex:1}}><T size={16} line={21} weight="bold">Find friends from contacts</T><T size={13} line={18} color={C.mute}>Connect your contacts to find people you know.</T></Col></Row>{s.contactsSynced?<T size={13} color={C.mute}>Demo contacts connected · 4 suggestions available</T>:<Button onPress={this.action('requestContactSync')}>Sync Contacts</Button>}{s.contactPromptOpen?<Col gap={10}><T size={14} line={19} weight="bold">Allow Elsewhere to access your contacts?</T><T size={12} line={17} color={C.mute}>This is a simulated permission request. No real contacts will be accessed.</T><Row gap={8}><Button ghost style={{flex:1,width:undefined}} onPress={this.action('cancelContactSync')}>Not now</Button><Button style={{flex:1,width:undefined}} onPress={this.action('allowContactSync')}>Allow</Button></Row></Col>:null}</Card>
-  <Field search icon="search" iconSize={18} style={{height:48,borderRadius:16}} value={s.friendQ} onChangeText={this.input('friendQ')} placeholder="Search suggested contacts…" accessibilityLabel="Search suggested contacts" autoCorrect={false}/>
-  {s.contactsSynced?(<Col gap={12}>{list.length?list.map(k=>{const on=s.onboardFriends.includes(k);return <Tap key={k} role="checkbox" selected={on} label={`${PEOPLE[k].name}, ${on?'selected':'not selected'}`} onPress={()=>this.send({type:'onboardFriend',id:k})} style={{height:76,borderRadius:20,borderWidth:1,borderColor:on?C.pink:C.line,backgroundColor:on?C.blush:C.card,paddingVertical:10,paddingHorizontal:12,flexDirection:'row',alignItems:'center',gap:12}}><Avatar id={k}/><Col gap={0} style={{flex:1}}><T size={16} line={21} weight="bold">{PEOPLE[k].name}</T><T size={13} line={18} color={C.mute}>{on?'Selected':'Not selected'}</T></Col><Check on={on}/></Tap>}):<T color={C.mute}>{s.addMode&&!q?'Everyone suggested is already your friend.':`No one matches “${s.friendQ}”.`}</T>}</Col>):(<T color={C.mute}>Sync contacts to see suggested friends, or skip this step for now.</T>)}
+  {this.props.onPickPhoneContact?<Card style={{gap:8}}>
+   <T size={16} weight="bold">Phone contacts</T>
+   <T size={13} color={C.mute}>Choose one person at a time. Elsewhere keeps their name in this session.</T>
+   <Button onPress={this.pickContact}>{s.pickingContact?'Opening contacts…':'Choose a phone contact'}</Button>
+   {s.contactPickerError?<ErrorMessage>{s.contactPickerError}</ErrorMessage>:null}
+  </Card>:null}
+  <Card style={{gap:12}}><Row gap={12}><BubbleIcon icon="users"/><Col gap={4} style={{flex:1}}><T size={16} line={21} weight="bold">{this.props.onPickPhoneContact?'Demo contacts':'Find friends from contacts'}</T><T size={13} line={18} color={C.mute}>{this.props.onPickPhoneContact?'Use sample friends to try matching.':'Connect your contacts to find people you know.'}</T></Col></Row>{s.contactsSynced?<T size={13} color={C.mute}>Demo contacts connected · 4 suggestions available</T>:<Button onPress={this.action('requestContactSync')}>{this.props.onPickPhoneContact?'Show demo contacts':'Sync Contacts'}</Button>}{s.contactPromptOpen?<Col gap={10}><T size={14} line={19} weight="bold">Allow Elsewhere to access your contacts?</T><T size={12} line={17} color={C.mute}>This is a simulated permission request. No real contacts will be accessed.</T><Row gap={8}><Button ghost style={{flex:1,width:undefined}} onPress={this.action('cancelContactSync')}>Not now</Button><Button style={{flex:1,width:undefined}} onPress={this.action('allowContactSync')}>Allow</Button></Row></Col>:null}</Card>
+  <Field search icon="search" iconSize={18} style={{height:48,borderRadius:16}} value={s.friendQ} onChangeText={this.input('friendQ')} placeholder={this.props.onPickPhoneContact?"Search contacts…":"Search suggested contacts…"} accessibilityLabel={this.props.onPickPhoneContact?"Search contacts":"Search suggested contacts"} autoCorrect={false}/>
+  {showList?(<Col gap={12}>{list.length?list.map(k=>{const on=s.onboardFriends.includes(k);return <Tap key={k} role="checkbox" selected={on} label={`${person(s,k).name}, ${on?'selected':'not selected'}`} onPress={()=>this.send({type:'onboardFriend',id:k})} style={{height:76,borderRadius:20,borderWidth:1,borderColor:on?C.pink:C.line,backgroundColor:on?C.blush:C.card,paddingVertical:10,paddingHorizontal:12,flexDirection:'row',alignItems:'center',gap:12}}><Avatar id={k}/><Col gap={0} style={{flex:1}}><T size={16} line={21} weight="bold">{person(s,k).name}</T><T size={13} line={18} color={C.mute}>{on?'Selected':'Not selected'}</T></Col><Check on={on}/></Tap>}):<T color={C.mute}>{s.addMode&&!q?'Everyone suggested is already your friend.':`No one matches “${s.friendQ}”.`}</T>}</Col>):(<T color={C.mute}>{this.props.onPickPhoneContact?'Choose a contact or skip this step for now.':'Sync contacts to see suggested friends, or skip this step for now.'}</T>)}
  </>;}
  renderOnFriendsFooter(){const s=this.state;return <Col gap={12} style={{paddingTop:16,paddingHorizontal:20,paddingBottom:20+Math.max(0,(this.props.bottomInset??0)-17),borderTopWidth:1,borderTopColor:'#e7e0dd',backgroundColor:C.bg}}><Button ghost onPress={s.addMode?this.back:()=>this.send({type:'finishOnboard',skip:true})}>{s.addMode?'Cancel':'Skip for now'}</Button><Button onPress={()=>this.send({type:'finishOnboard'})}>{s.addMode?'Add to friends':'Finish → Home'}{s.onboardFriends.length?` (${s.onboardFriends.length})`:''}</Button></Col>;}
  renderHome(){const s=this.state,stats=visitStats(s);return <>
@@ -251,13 +286,13 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,Elsewhe
  </>;}
  renderHangCircles(){const s=this.state;return <>
   <Brand right={this.backButton()}/><Heading title="Who are you open to seeing?" sub="Choose one or more circles to match with for this visit."/>
-  <Card style={{gap:12}}>{s.circles.map(c=>{const on=s.hangCircles.includes(c.id),names=c.members.map(k=>PEOPLE[k].name),subtitle=names.length>3?names[0]+' + '+(names.length-1)+' more':names.join(', ')||'No one yet';return <Tap key={c.id} role="checkbox" selected={on} label={c.name} onPress={()=>this.send({type:'hangCircle',id:c.id})} style={{height:67,borderRadius:16,borderWidth:1,borderColor:on?C.pink:C.line,backgroundColor:on?C.blush:C.card,paddingVertical:10,paddingHorizontal:12,flexDirection:'row',alignItems:'center',gap:12}}><View style={{width:74}}>{c.members.length?<AvatarStack members={c.members.slice(0,3)} size={30}/>:<BubbleIcon icon="users" size={30} iconSize={14} bg={c.bg}/>}</View><Col gap={0} style={{flex:1,minWidth:0}}><T size={16} line={21} weight="bold">{c.name}</T><T size={13} line={18} color={C.mute}>{subtitle}</T></Col><Check on={on}/></Tap>})}</Card>
+  <Card style={{gap:12}}>{s.circles.map(c=>{const on=s.hangCircles.includes(c.id),names=c.members.map(k=>person(s,k).name),subtitle=names.length>3?names[0]+' + '+(names.length-1)+' more':names.join(', ')||'No one yet';return <Tap key={c.id} role="checkbox" selected={on} label={c.name} onPress={()=>this.send({type:'hangCircle',id:c.id})} style={{height:67,borderRadius:16,borderWidth:1,borderColor:on?C.pink:C.line,backgroundColor:on?C.blush:C.card,paddingVertical:10,paddingHorizontal:12,flexDirection:'row',alignItems:'center',gap:12}}><View style={{width:74}}>{c.members.length?<AvatarStack members={c.members.slice(0,3)} size={30}/>:<BubbleIcon icon="users" size={30} iconSize={14} bg={c.bg}/>}</View><Col gap={0} style={{flex:1,minWidth:0}}><T size={16} line={21} weight="bold">{c.name}</T><T size={13} line={18} color={C.mute}>{subtitle}</T></Col><Check on={on}/></Tap>})}</Card>
   {this.privacyNote('Your interest stays private until mutual.')}
   {s.hangCircles.length?<Button onPress={this.action('findMatch')}>Find a match</Button>:<T size={13} color={C.mute}>Select at least one circle to find a match.</T>}
  </>;}
  privacyNote(text:string){return <Row gap={10} style={{backgroundColor:C.sage,borderRadius:16,padding:12}}><Icon name="lock" size={16} color={C.nav}/><T size={13} line={18} color={C.nav} style={{flex:1}}>{text}</T></Row>;}
  renderMatch(){const s=this.state,p=PLACES[s.place];if(s.matching||!s.matchWith)return <><Heading title="Checking selected circles…"/><T color={C.mute} style={{textAlign:'center'}}>Looking for someone who also wants to try {p.name}.</T><Row gap={6}>{[0,1,2].map(i=><View key={i} style={{width:8,height:8,borderRadius:4,backgroundColor:C.pink,opacity:1-i*.25}}/>)}</Row></>;
- const f=PEOPLE[s.matchWith],circleName=circleOf(s,s.matchWith);return <>
+ const f=person(s,s.matchWith),circleName=circleOf(s,s.matchWith);return <>
   <Brand right={this.closeButton()}/><Heading title="It's a match!" size={32} sub={`You and ${f.name} both want to try ${p.name}.`}/>
   <Row gap={26}><Col gap={4} style={{alignItems:'center'}}><Avatar id="you" size={60}/><T size={12} line={16} weight="bold" color={C.ink2}>You</T></Col><View style={{marginTop:-18}}><Icon name="heart" size={20} color={C.plum}/></View><Col gap={4} style={{alignItems:'center'}}><Avatar id={s.matchWith} size={60}/><T size={12} line={16} weight="bold" color={C.ink2}>{f.name}</T></Col><Badge icon="users" style={{marginTop:-18,alignSelf:'center'}}>{circleName}</Badge></Row>
   {this.placeSummary()}<Col gap={4}><Button onPress={this.action('confirmMeetup')}>Confirm meetup</Button><Button ghost onPress={this.home}>Not now</Button></Col>
@@ -267,7 +302,7 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,Elsewhe
   {this.placeSummary('unmatched')}{this.privacyNote('No one was told you were interested.')}
   <Col gap={4}><Button onPress={this.action('goSolo')}>Go solo instead</Button><Button ghost onPress={this.action('otherCircle')}>Change selected circles</Button><Button ghost icon="heart" onPress={this.action('notifyMe')}>Tell me if someone's in</Button></Col>
  </>;}
- renderMeetup(){const s=this.state,k=s.matchWith;if(!k)return this.renderNoMatch();const f=PEOPLE[k],p=PLACES[s.place],circleName=circleOf(s,k);return <>
+ renderMeetup(){const s=this.state,k=s.matchWith;if(!k)return this.renderNoMatch();const f=person(s,k),p=PLACES[s.place],circleName=circleOf(s,k);return <>
   <Brand right={this.closeButton()}/><Heading title="Meetup confirmed" sub={`A little serendipity. You’re meeting ${f.name} for ${p.name}.`}/>
   {this.placeSummary()}<Row style={{backgroundColor:C.sage,borderRadius:16,paddingVertical:10,paddingHorizontal:12}}><Avatar id={k}/><Col gap={4} style={{alignItems:'flex-start'}}><Badge icon="users">{circleName}</Badge><T size={16} line={21} weight="bold">With {f.name} · confirmed</T></Col></Row>
   <Col gap={4}><Button onPress={()=>this.directions()}>Open directions</Button>{this.calendarAction(s.plans[0])}{s.calendarError?<ErrorMessage>{s.calendarError}</ErrorMessage>:null}<Button ghost onPress={this.home}>Done</Button></Col>
@@ -333,7 +368,7 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,Elsewhe
  friendsTabs(friends=false){return <Segments items={[{value:'friends',label:'My Friends'},{value:'circles',label:'My Circles'}]} value={friends?'friends':'circles'} height={38} variant="blush" onChange={value=>this.send({type:value==='friends'?'friendsTab':'circles'})}/>;}
  renderFriends(){const s=this.state;return <>
   <Brand/><Heading title="Friends" sub="Manage your close friends and circles."/>{this.friendsTabs(true)}
-  <Card style={{padding:0}}>{s.friends.map((k,i)=><Row key={k} style={{padding:12,...(i?{borderTopWidth:1,borderTopColor:C.blush}:{})}}><Avatar id={k} size={48}/><Col gap={0} style={{flex:1}}><T size={16} line={21} weight="bold">{PEOPLE[k].name}</T><T size={13} line={18} color={C.mute}>{circleOf(s,k)}</T></Col><Link onPress={()=>Alert.alert(`Remove ${PEOPLE[k].name}?`,'They will also be removed from their circle.',[
+  <Card style={{padding:0}}>{s.friends.map((k,i)=><Row key={k} style={{padding:12,...(i?{borderTopWidth:1,borderTopColor:C.blush}:{})}}><Avatar id={k} size={48}/><Col gap={0} style={{flex:1}}><T size={16} line={21} weight="bold">{person(s,k).name}</T><T size={13} line={18} color={C.mute}>{circleOf(s,k)}</T></Col><Link onPress={()=>Alert.alert(`Remove ${person(s,k).name}?`,'They will also be removed from their circle.',[
    {text:'Cancel',style:'cancel'},{text:'Remove',style:'destructive',onPress:()=>this.send({type:'removeFriend',id:k})},
   ])}>Remove</Link></Row>)}</Card>
   <Button ghost icon="plus" style={{marginTop:4}} onPress={this.action('friendsAdd')}>Add friends</Button>
@@ -342,26 +377,26 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,Elsewhe
   <Brand/><Heading title="My Circles" sub="Only you can see your circles."/>{this.friendsTabs()}
   <Col gap={12}>{s.circles.map(c=><Card key={c.id} style={{gap:10}}><Row><Tap onPress={()=>this.send({type:'editCircle',id:c.id})} label={`Edit ${c.name}`} style={{flex:1,flexDirection:'row',alignItems:'center',gap:10}}><BubbleIcon icon="users" size={36} iconSize={18} bg={c.bg}/><Col gap={0}><T size={16} line={21} weight="bold">{c.name}</T><T size={12} line={16} color={C.mute}>{c.members.length} {c.members.length===1?'person':'people'}</T></Col></Tap><Round icon="pencil" iconSize={13} size={32} label={`Edit ${c.name}`} onPress={()=>this.send({type:'editCircle',id:c.id})} style={{borderWidth:0,backgroundColor:c.id==='acq'?C.sage:C.sand}}/></Row>{c.members.length?<AvatarStack members={c.members.slice(0,6)}/>:null}</Card>)}</Col>
  </>;}
- renderEditCircle(){const s=this.state,c=circle(s,s.editCircle),list=s.friends.filter(k=>PEOPLE[k].name.toLowerCase().includes(s.circleQ.toLowerCase()));return <>
+ renderEditCircle(){const s=this.state,c=circle(s,s.editCircle),list=s.friends.filter(k=>person(s,k).name.toLowerCase().includes(s.circleQ.toLowerCase()));return <>
   <Brand right={this.backButton()}/><Heading title="Edit Circle" sub={`Choose who stays in ${c.name}. Each friend can be in one circle.`}/>
   <Field search icon="search" iconSize={18} style={{height:48,borderRadius:16}} value={s.circleQ} onChangeText={this.input('circleQ')} placeholder="Search friends" accessibilityLabel="Search friends"/>
-  <Card style={{gap:10}}>{list.length?list.map(k=>{const on=s.circleDraft.includes(k),other=s.circles.find(x=>x.id!==c.id&&x.members.includes(k));return <Tap key={k} role="checkbox" selected={on} label={`${PEOPLE[k].name}, ${on?'selected':'not selected'}`} onPress={()=>this.send({type:'circleMember',id:k})} style={{height:72,borderRadius:16,borderWidth:1,borderColor:on?C.pink:'transparent',backgroundColor:on?C.blush:C.card,paddingHorizontal:12,paddingVertical:10,flexDirection:'row',alignItems:'center',gap:12}}><Avatar id={k}/><Col gap={0} style={{flex:1}}><T size={16} line={21} weight="bold">{PEOPLE[k].name}</T><T size={13} line={18} color={C.mute}>{on?(other?'Will move from '+other.name:'Selected'):c.members.includes(k)?'Will be removed':other?'In '+other.name:'No circle assigned'}</T></Col><Check on={on}/></Tap>}):<T color={C.mute} style={{margin:8}}>No friends match “{s.circleQ}”.</T>}</Card>
+  <Card style={{gap:10}}>{list.length?list.map(k=>{const on=s.circleDraft.includes(k),other=s.circles.find(x=>x.id!==c.id&&x.members.includes(k));return <Tap key={k} role="checkbox" selected={on} label={`${person(s,k).name}, ${on?'selected':'not selected'}`} onPress={()=>this.send({type:'circleMember',id:k})} style={{height:72,borderRadius:16,borderWidth:1,borderColor:on?C.pink:'transparent',backgroundColor:on?C.blush:C.card,paddingHorizontal:12,paddingVertical:10,flexDirection:'row',alignItems:'center',gap:12}}><Avatar id={k}/><Col gap={0} style={{flex:1}}><T size={16} line={21} weight="bold">{person(s,k).name}</T><T size={13} line={18} color={C.mute}>{on?(other?'Will move from '+other.name:'Selected'):c.members.includes(k)?'Will be removed':other?'In '+other.name:'No circle assigned'}</T></Col><Check on={on}/></Tap>}):<T color={C.mute} style={{margin:8}}>No friends match “{s.circleQ}”.</T>}</Card>
   {previewCircles(s).some((item,i)=>item.members.join(',')!==s.circles[i].members.join(','))?<Card style={{gap:6}}>
    <T weight="bold">After saving</T>
-   {previewCircles(s).filter((item,i)=>item.members.join(',')!==s.circles[i].members.join(',')).map(item=><T key={item.id} size={13}>{item.name} · {item.members.map(k=>PEOPLE[k].name).join(', ')||'No members'}</T>)}
+   {previewCircles(s).filter((item,i)=>item.members.join(',')!==s.circles[i].members.join(',')).map(item=><T key={item.id} size={13}>{item.name} · {item.members.map(k=>person(s,k).name).join(', ')||'No members'}</T>)}
   </Card>:null}
   <Button onPress={this.action('saveCircle')}>Save circle · {s.circleDraft.length} selected</Button>
  </>;}
  renderCirclesDone(){const s=this.state;return <>
   <Brand right={this.closeButton()}/><Heading title="Circles updated!" sub="Your social circles are refreshed and ready for the next hangout."/>
-  <Card style={{gap:8}}><T serif size={23} line={30}>Circle summary</T>{s.circles.map(c=><Row key={c.id} style={{backgroundColor:C.sage,borderRadius:16,padding:8,height:55}}><Icon name="users" size={16}/><Col gap={0} style={{flex:1}}><T size={16} line={21} weight="bold">{c.name}</T><T size={12} line={16} color={C.nav}>{c.members.length?c.members.map(k=>PEOPLE[k].name).join(', '):'0 people'}</T></Col><View style={{minWidth:28,height:24,paddingHorizontal:8,borderRadius:999,backgroundColor:C.blush,alignItems:'center',justifyContent:'center'}}><T size={12} line={24} weight="bold" color={C.plum}>{c.members.length}</T></View></Row>)}</Card>
+  <Card style={{gap:8}}><T serif size={23} line={30}>Circle summary</T>{s.circles.map(c=><Row key={c.id} style={{backgroundColor:C.sage,borderRadius:16,padding:8,height:55}}><Icon name="users" size={16}/><Col gap={0} style={{flex:1}}><T size={16} line={21} weight="bold">{c.name}</T><T size={12} line={16} color={C.nav}>{c.members.length?c.members.map(k=>person(s,k).name).join(', '):'0 people'}</T></Col><View style={{minWidth:28,height:24,paddingHorizontal:8,borderRadius:999,backgroundColor:C.blush,alignItems:'center',justifyContent:'center'}}><T size={12} line={24} weight="bold" color={C.plum}>{c.members.length}</T></View></Row>)}</Card>
   <Col gap={4}><Button onPress={this.action('circles')}>Done</Button><Button ghost onPress={this.home}>Home</Button></Col>
  </>;}
  renderProfile(){const s=this.state,st=visitStats(s),recent=[...s.visits].reverse(),srow:ViewStyle={paddingVertical:12};return <>
   <Brand/>
   <Row><Avatar id="you" size={60}/><Col gap={0} style={{minWidth:0,flex:1}}><T accessibilityRole="header" size={26} line={32} weight="semibold" color={C.plum} style={{letterSpacing:-.45}}>{displayName(s)}</T><T size={13} line={18} color={C.mute}>{s.email||'Stanford campus'}</T></Col></Row>
   <Col gap={10}><Row style={{justifyContent:'space-between'}}><H2>Your map</H2><Segments items={[{value:'map' as const,label:'Map'},{value:'list' as const,label:'List'}]} value={s.mapView} onChange={value=>this.send({type:'mapView',value})} height={30} style={{width:140}}/></Row>
-   <Card style={{gap:10}}>{s.mapView==='map'?<><VisitMap state={s} onPlace={this.openPlace}/><T size={12} line={17} color={C.mute}>Drag to explore the map. Tap a place to see its details. The line connects your visits in order.</T></>:<Col gap={0}>{recent.map((v,i)=>{const p=PLACES[v.p];return <Tap key={i} onPress={()=>this.openPlace(v.p)} style={{flexDirection:'row',alignItems:'center',gap:12,paddingVertical:12,...(i?{borderTopWidth:1,borderTopColor:C.blush}:{})}}><Picture id={p.thumb} height={44} radius={10} style={{width:44}}/><Col gap={0} style={{flex:1}}><T size={14} line={19} weight="bold">{p.name}</T><T size={12} line={16} color={C.mute}>{v.d}{v.w?' · with '+PEOPLE[v.w].name:' · solo'}</T></Col></Tap>})}</Col>}
+   <Card style={{gap:10}}>{s.mapView==='map'?<><VisitMap state={s} onPlace={this.openPlace}/><T size={12} line={17} color={C.mute}>Drag to explore the map. Tap a place to see its details. The line connects your visits in order.</T></>:<Col gap={0}>{recent.map((v,i)=>{const p=PLACES[v.p];return <Tap key={i} onPress={()=>this.openPlace(v.p)} style={{flexDirection:'row',alignItems:'center',gap:12,paddingVertical:12,...(i?{borderTopWidth:1,borderTopColor:C.blush}:{})}}><Picture id={p.thumb} height={44} radius={10} style={{width:44}}/><Col gap={0} style={{flex:1}}><T size={14} line={19} weight="bold">{p.name}</T><T size={12} line={16} color={C.mute}>{v.d}{v.w?' · with '+person(s,v.w).name:' · solo'}</T></Col></Tap>})}</Col>}
     <Row gap={8}>{[[String(st.places),'places'],[(st.mins/60).toFixed(1)+'h','out exploring'],[String(st.withF),'with friends']].map(([val,label])=><Col key={label} gap={0} style={{flex:1,backgroundColor:C.sand,borderRadius:14,paddingVertical:8,paddingHorizontal:4,alignItems:'center'}}><T size={18} line={22} weight="bold" style={{fontVariant:['tabular-nums']}}>{val}</T><T size={11} line={14} color={C.mute}>{label}</T></Col>)}</Row>
     <T size={13} line={18}>Your spot: <T size={13} line={18} weight="bold">{PLACES[st.top].name}</T>, {st.c[st.top]} visits.</T>
    </Card>
@@ -384,7 +419,7 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,Elsewhe
     {s.calendarError?<ErrorMessage>{s.calendarError}</ErrorMessage>:null}
    </Col>
    {s.plans.length?s.plans.map((p,i)=><Row key={i} style={{...srow,borderTopWidth:1,borderTopColor:C.blush}}>
-    <Col gap={0} style={{flex:1}}><T size={14} weight="bold">{p.placeName}</T><T size={12} color={C.mute}>{p.when}{p.w?' · with '+PEOPLE[p.w].name:''}</T>{this.calendarAction(p)}</Col>
+    <Col gap={0} style={{flex:1}}><T size={14} weight="bold">{p.placeName}</T><T size={12} color={C.mute}>{p.when}{p.w?' · with '+person(s,p.w).name:''}</T>{this.calendarAction(p)}</Col>
    </Row>):<T size={13} color={C.mute} style={{paddingVertical:12}}>Confirmed outings appear here.</T>}
   </Card></Col>
   <Col gap={10}><H2>Settings</H2><Card style={{paddingVertical:4,paddingHorizontal:12}}><Row style={srow}><T size={14} line={19} weight="bold" style={{flex:1}}>Free-time nudges</T><Toggle on={s.notif} label="Free-time nudges" onPress={()=>this.send({type:'toggle',field:'notif'})}/></Row><Row style={{...srow,borderTopWidth:1,borderTopColor:C.blush}}><Tap onPress={()=>this.send({type:'tab',screen:'budget'})} style={{flex:1}}><T size={14} line={19} weight="bold">Spending budget</T></Tap><T size={13} line={18} color={C.mute}>Set by category</T></Row></Card><Button ghost icon="log-out" onPress={this.action('logout')}>Log out</Button></Col>
@@ -398,7 +433,7 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,Elsewhe
   <KeyboardAvoidingView style={{flex:1}} behavior={Platform.OS==='ios'?'padding':undefined}>
    {s.screen==='home'&&s.plans.some(p=>Date.parse(p.endAt)>Date.now())?<View accessibilityLiveRegion="polite" style={{marginHorizontal:20,marginTop:8}}>
     <Card style={{backgroundColor:C.blush,gap:4}}><T weight="bold">Upcoming outing</T>
-     {s.plans.filter(p=>Date.parse(p.endAt)>Date.now()).sort((a,b)=>Date.parse(a.startAt)-Date.parse(b.startAt)).slice(0,1).map(p=><T key={p.startAt} size={13}>{p.placeName}{p.w?' with '+PEOPLE[p.w].name:''} · {p.when}</T>)}
+     {s.plans.filter(p=>Date.parse(p.endAt)>Date.now()).sort((a,b)=>Date.parse(a.startAt)-Date.parse(b.startAt)).slice(0,1).map(p=><T key={p.startAt} size={13}>{p.placeName}{p.w?' with '+person(s,p.w).name:''} · {p.when}</T>)}
     </Card>
    </View>:null}
    <ScrollView key={s.screen} testID={`screen-${s.screen}`} style={{flex:1}} contentContainerStyle={{flexGrow:1,paddingTop:opt.top,paddingHorizontal:20,paddingBottom:20+(!tab&&s.screen!=='onFriends'?Math.max(0,bottom-17):0),gap:opt.gap,...(checking?{justifyContent:'center',alignItems:'center'}:{})}} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentInsetAdjustmentBehavior="never" automaticallyAdjustContentInsets={false}>

@@ -9,6 +9,7 @@ import * as WebBrowser from 'expo-web-browser';
 import * as Google from 'expo-auth-session/providers/google';
 import ElsewhereApp from '../elsewhere/ElsewhereApp';
 import {C} from '../elsewhere/theme';
+import {pickPhoneContact} from '../elsewhere/contacts';
 import {revokeGoogleToken} from '../elsewhere/googleCalendar';
 
 WebBrowser.maybeCompleteAuthSession();
@@ -46,6 +47,7 @@ function Screen(){
 
  return (
   <ElsewhereApp
+   onPickPhoneContact={Platform.OS==='ios'||Platform.OS==='android'?pickPhoneContact:undefined}
    topInset={insets.top}
    bottomInset={insets.bottom}
    googleToken={googleToken}

@@ -31,6 +31,12 @@
           "backgroundColor": "#ffffff"
         }
       ],
+      [
+        "expo-contacts",
+        {
+          "contactsPermission": "Allow Elsewhere to add a contact you choose to your friends."
+        }
+      ],
       "expo-font",
       "expo-asset",
       "expo-web-browser"

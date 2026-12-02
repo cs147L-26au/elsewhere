@@ -18,7 +18,7 @@ let passed=0;
 function test(name,fn){fn();passed++;console.log('PASS '+name);}
 function steps(s,...actions){return actions.reduce(M.reduce,s);}
 function solo(id='matcha'){return steps(M.fresh(),{type:'home'},{type:'place',id},{type:'plan'},{type:'mode',value:'solo'},{type:'hangContinue'},{type:'saveAvailability'});}
-function finding(id='golf',circle='close'){return steps(M.fresh(),{type:'home'},{type:'place',id},{type:'plan'},{type:'hangContinue'},{type:'saveAvailability'},{type:'hangCircle',id:circle},{type:'findMatch'});}
+function finding(id='golf',circle='close'){return steps(M.fresh(),{type:'home'},{type:'place',id},{type:'plan'},{type:'hangContinue'},{type:'saveAvailability'},...(circle==='close'?[]:[{type:'hangCircle',id:'close'},{type:'hangCircle',id:circle}]),{type:'findMatch'});}
 test('original demo fixtures and defaults',()=>{const s=M.fresh();assert.equal(M.PLACE_IDS.length,5);assert.equal(Object.keys(M.PEOPLE).length,8);assert.equal(s.screen,'login');assert.equal(s.budget.freq,'weekly');assert.equal(M.visitStats(s).places,3);assert.equal(s.visits.length,6);assert.deepEqual(M.circle(s,'close').members,['jake','lynn']);});
 test('separate fresh sessions and immutable reducer',()=>{const a=M.fresh(),copy=JSON.stringify(a),b=M.reduce(a,{type:'interest',value:'Art'});assert.equal(JSON.stringify(a),copy);assert.deepEqual(b.interests,['Art']);assert.deepEqual(M.fresh().interests,[]);});
 test('login validation and cleared password',()=>{let s=M.reduce(M.fresh(),{type:'login'});assert.equal(s.screen,'login');assert.ok(s.loginErr);s=steps(s,{type:'input',field:'email',value:'romina@example.com'},{type:'login'});assert.equal(s.loginErr,'Enter your password.');s=steps(s,{type:'input',field:'pw',value:'demo-only'},{type:'login'});assert.equal(s.screen,'interests');assert.equal(s.pw,'');assert.equal(M.displayName(s),'Romina');});
@@ -90,4 +90,39 @@ test('balanced headings minimize width without adding lines',()=>{const text='Go
 test('all native modules parse and every bundled photo resolves',()=>{const source=path.join(ROOT,'src','elsewhere');for(const name of fs.readdirSync(source).filter(x=>/\.tsx?$/.test(x))){const result=ts.transpileModule(fs.readFileSync(path.join(source,name),'utf8'),{fileName:name,reportDiagnostics:true,compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.React}});assert.equal((result.diagnostics||[]).filter(x=>x.category===ts.DiagnosticCategory.Error).length,0,name);}const a=fs.readFileSync(path.join(source,'assets.ts'),'utf8');for(const match of a.matchAll(/require\(['"]([^'"]+)['"]\)/g))assert.ok(fs.existsSync(path.resolve(source,match[1])),match[1]);});
 test('budget preferences filter Discover without changing calendar plans',()=>{const base=solo();const s=M.reduce(base,{type:'budgetTier',category:'arts',value:1});assert.ok(!M.visiblePlaces(s).includes('bookstore'));assert.ok(M.visiblePlaces(s).includes('gallery'));assert.deepEqual(s.plans,base.plans);assert.equal(base.budgetPrefs.arts,2);assert.ok(M.visiblePlaces(M.reduce(s,{type:'budgetTier',category:'arts',value:2})).includes('bookstore'));});
 test('contact permission cancel, allow, add and logout',()=>{let s=steps(M.fresh(),{type:'friendsAdd'},{type:'requestContactSync'},{type:'cancelContactSync'});assert.equal(s.contactsSynced,false);assert.equal(s.contactPromptOpen,false);s=steps(s,{type:'requestContactSync'},{type:'allowContactSync'},{type:'onboardFriend',id:'maya'},{type:'finishOnboard'});assert.equal(s.contactsSynced,true);assert.equal(s.screen,'friends');assert.equal(s.friends.filter(x=>x==='maya').length,1);assert.equal(M.reduce(s,{type:'logout'}).contactsSynced,false);});
+test('phone contacts are selected once, can join a circle, and are removed locally',()=>{
+ const id='contact:test-id';
+ const pick={type:'selectPhoneContact',contact:{id:'test-id',name:'  Test Contact  '}};
+ let s=steps(M.fresh(),{type:'friendsAdd'},pick,pick);
+ assert.deepEqual(s.onboardFriends,[id]);
+ assert.equal(M.person(s,id).name,'Test Contact');
+ s=steps(s,{type:'finishOnboard'},{type:'editCircle',id:'close'},{type:'circleMember',id},{type:'saveCircle'});
+ assert.ok(s.friends.includes(id));
+ assert.equal(M.circleOf(s,id),'Close Friends');
+ s=steps(s,{type:'removeFriend',id});
+ assert.ok(!s.friends.includes(id));
+ assert.ok(s.circles.every(circle=>!circle.members.includes(id)));
+ assert.deepEqual(s.importedContacts,{});
+});
+test('a cancelled phone contact import leaves no name in session state',()=>{
+ const pick={type:'selectPhoneContact',contact:{id:'test-id',name:'Test Contact'}};
+ assert.deepEqual(steps(M.fresh(),pick).importedContacts,{});
+ let s=steps(M.fresh(),{type:'friendsAdd'},pick,{type:'back'});
+ assert.deepEqual(s.onboardFriends,[]);
+ assert.deepEqual(s.importedContacts,{});
+ s=steps(s,{type:'friendsAdd'},pick,{type:'finishOnboard',skip:true});
+ assert.deepEqual(s.importedContacts,{});
+});
+test('the demo matcher never treats an imported contact as interested',()=>{
+ const id='contact:test-id';
+ const pick={type:'selectPhoneContact',contact:{id:'test-id',name:'Jake'}};
+ let s=steps(M.fresh(),{type:'friendsAdd'},pick,{type:'finishOnboard'},
+  {type:'editCircle',id:'acq'},{type:'circleMember',id},{type:'saveCircle'},
+  {type:'place',id:'golf'},{type:'plan'},{type:'hangContinue'},{type:'saveAvailability'},
+  {type:'hangCircle',id:'close'},{type:'hangCircle',id:'acq'},{type:'findMatch'},{type:'finishMatch'});
+ assert.equal(s.screen,'noMatch');
+ assert.equal(s.matchWith,null);
+ s=M.reduce(s,{type:'logout'});
+ assert.deepEqual(s.importedContacts,{});
+});
 console.log(`\n${passed} tests passed. These checks do not replace native/device testing.`);

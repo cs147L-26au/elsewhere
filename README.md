@@ -140,6 +140,8 @@ In **Budget**, the per-category sliders set what you’re comfortable spending, 
 
 To prioritize close friends, open an outing, tap **Plan a Visit**, choose **See who's interested**, and select **Close Friends** before tapping **Find a match**. Friend matching uses sample data.
 
+On iOS and Android, **Choose a phone contact** opens the system picker during onboarding or under **Circles → My Friends → Add friends**. Confirm the selection to add the contact to this session and assign them to a circle. The app keeps the selected name and local contact ID in memory. Imported contacts do not participate in sample matches. Rebuild the development client after installing the Expo Contacts dependency.
+
 ## Reference
 
 - [Expo CLI launch targets](https://docs.expo.dev/more/expo-cli/)
