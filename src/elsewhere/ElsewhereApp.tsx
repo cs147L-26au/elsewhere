@@ -5,8 +5,10 @@ import {Icon,type IconName} from './icons';
 import {Avatar,AvatarStack,Badge,Brand,BubbleIcon,Button,Card,Check,Chip,Col,ErrorMessage,Field,H2,Heading,Link,Picture,Ring,Round,Row,Segments,T,Tap,Toggle,TierSlider,DollarSlider} from './ui';
 import {PRICE_DESCRIPTIONS,PRICE_LABELS,type BudgetInterest,type BudgetTier} from './pricing';
 import {DetailMap,VisitMap} from './maps';
+import {STANFORD,localWeather,nearbyVenues,type Coordinates,type LocalStorage} from './nearby';
+import {localProfile,parseLocalProfile,type LocalProfile} from './storage';
 import {googleCalendarUrl} from './calendarExport';
-import {COST,FREQ,FREQUENCIES,INTERESTS,PLACES,activeTab,availabilityLabel,budgetCalc,circle,circleOf,displayName,fresh,money,person,previewCircles,ranked,reason,reduce,visiblePlaces,visitStats,why,type Action,type SimpleAction,type Frequency,type Plan,type PhoneContact,type PersonId,type PlaceId,type Screen,type State,type Tab} from './model';
+import {COST,FREQ,FREQUENCIES,INTERESTS,placeById,activeTab,availabilityLabel,budgetCalc,circle,circleOf,displayName,fresh,money,person,previewCircles,ranked,reason,reduce,visiblePlaces,visitStats,why,type Action,type SimpleAction,type Frequency,type Plan,type PhoneContact,type Place,type PersonId,type PlaceId,type Screen,type State,type Tab} from './model';
 
 import {addEventToGoogleCalendar,formatFreeSlot,getTodayFreeSlot,GoogleCalendarError} from './googleCalendar';
 
@@ -14,6 +16,8 @@ export interface ElsewhereProps {
  topInset?:number;
  bottomInset?:number;
  initialState?:State;
+ storage?:LocalStorage;
+ locate?:()=>Promise<Coordinates>;
  onPickPhoneContact?:()=>Promise<PhoneContact|null>;
  onExportCalendar?:(plan:Plan)=>void|Promise<void>;
  googleToken?:string|null;
@@ -23,6 +27,10 @@ export interface ElsewhereProps {
  onDisconnectGoogle?:()=>void|Promise<void>;
 }
 interface ElsewhereViewState extends State {
+ locationStatus:string;
+ personalLocation:boolean;
+ profileReady:boolean;
+ storageError:boolean;
  keyboardVisible:boolean;
  pickingContact:boolean;
  contactPickerError:string;
@@ -47,16 +55,24 @@ const BUDGET_CATEGORIES:{key:BudgetInterest;title:string;sub:string;icon:IconNam
 ];
 /** A native implementation of the 21 original demo screens. No HTML/WebView. */
 export default class ElsewhereApp extends React.Component<ElsewhereProps,ElsewhereViewState>{
- state:ElsewhereViewState={...(this.props.initialState??fresh()),...initialCalendarState,keyboardVisible:false,pickingContact:false,contactPickerError:'',manualContactName:''};
+ state:ElsewhereViewState={...(this.props.initialState??fresh()),...initialCalendarState,locationStatus:'',personalLocation:false,profileReady:!this.props.storage,storageError:false,keyboardVisible:false,pickingContact:false,contactPickerError:'',manualContactName:''};
  private contactPickerRequest=0;
  private calendarSession=0;
  private availabilityRequest=0;
  private postingCalendarEvent=false;
  private backSubscription?:NativeEventSubscription;
  private keyboardSubscriptions:NativeEventSubscription[]=[];
- private matchTimer?:ReturnType<typeof setTimeout>;
+ private location=STANFORD;
+ private locationRequest=0;
+ private refreshTimer?:ReturnType<typeof setInterval>;
+ private profileSnapshot='';
+ private savedProfile:LocalProfile|null=null;
+ private profileQueue=Promise.resolve();
+ private mounted=false;
  private toastTimer?:ReturnType<typeof setTimeout>;
  componentDidMount(){
+  this.mounted=true;
+  void this.loadProfile();
   if(Platform.OS==='web'){
    window.addEventListener('keydown',this.handleEscape);
    document.addEventListener('focusin',this.handleWebFocus);
@@ -70,8 +86,15 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,Elsewhe
    if(Keyboard.isVisible())this.setState({keyboardVisible:true});
   }
   if(this.props.googleToken)void this.refreshCalendar();
+  if(this.state.screen==='home'||this.state.screen==='discover'){
+   this.refreshNearby();
+   this.refreshTimer=setInterval(this.refreshNearby,15*60*1000);
+  }
  }
  componentWillUnmount(){
+  this.mounted=false;
+  this.locationRequest++;
+  clearInterval(this.refreshTimer);
   if(Platform.OS==='web'){
    window.removeEventListener('keydown',this.handleEscape);
    document.removeEventListener('focusin',this.handleWebFocus);
@@ -79,7 +102,6 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,Elsewhe
   }
   this.backSubscription?.remove();
   this.keyboardSubscriptions.forEach(subscription=>subscription.remove());
-  clearTimeout(this.matchTimer);
   clearTimeout(this.toastTimer);
   this.contactPickerRequest++;
   this.calendarSession++;
@@ -129,9 +151,73 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,Elsewhe
    if(request===this.contactPickerRequest)this.setState({pickingContact:false});
   }
  };
+ loadProfile=async()=>{
+  if(!this.props.storage)return;
+  try{
+   const value=await this.props.storage.read('profile-v1');
+   if(!this.mounted)return;
+   const profile=value?parseLocalProfile(value):null;
+   if(profile){
+    this.savedProfile=profile;
+    this.profileSnapshot=JSON.stringify(profile);
+    this.setState({...profile,screen:'home',profileReady:true});
+   }else this.setState({profileReady:true});
+  }catch{
+   if(this.mounted)this.setState({profileReady:true,storageError:true});
+  }
+ };
+ saveProfile=()=>{
+  const storage=this.props.storage;
+  if(!storage||!this.state.profileReady||['login','interests','onFriends'].includes(this.state.screen))return;
+  const profile=localProfile(this.state);
+  const snapshot=JSON.stringify(profile);
+  if(snapshot===this.profileSnapshot)return;
+  this.savedProfile=profile;
+  this.profileSnapshot=snapshot;
+  this.profileQueue=this.profileQueue.then(()=>storage.write('profile-v1',snapshot)).catch(()=>{
+   if(this.mounted)this.setState({storageError:true});
+  });
+ };
+ refreshNearby=()=>{
+  const origin=this.location;
+  const request=++this.locationRequest;
+  void nearbyVenues(origin,this.props.storage).then(({value,stale})=>{
+   if(request!==this.locationRequest)return;
+   this.setState(state=>({
+    venues:{...state.venues,...Object.fromEntries(value)},
+    nearbyIds:value.map(([id])=>id),
+    locationStatus:stale?'Showing saved map results.':'',
+   }));
+  }).catch(()=>{
+   if(request===this.locationRequest)this.setState({nearbyIds:null,locationStatus:'Live map results unavailable. Showing Stanford picks.'});
+  });
+  void localWeather(origin,this.props.storage).then(({value})=>{
+   if(request===this.locationRequest)this.setState({weather:value});
+  }).catch(()=>{
+   if(request===this.locationRequest)this.setState({weather:null});
+  });
+ };
+ useLocation=async()=>{
+  if(!this.props.locate)return;
+  this.setState({locationStatus:'Getting your location…'});
+  try{
+   const location=await this.props.locate();
+   if(!this.mounted)return;
+   this.location=location;
+   this.setState({personalLocation:true,nearbyIds:null,weather:null,locationStatus:'Loading nearby places…'});
+   this.refreshNearby();
+  }catch{
+   if(this.mounted)this.setState({locationStatus:'Location unavailable. Using Stanford.'});
+  }
+ };
  componentDidUpdate(previousProps:ElsewhereProps,previous:ElsewhereViewState){
-  if(this.state.matching&&!previous.matching){clearTimeout(this.matchTimer);this.matchTimer=setTimeout(()=>this.send({type:'finishMatch'}),1400);}
-  if(!this.state.matching&&previous.matching)clearTimeout(this.matchTimer);
+  const browsing=this.state.screen==='home'||this.state.screen==='discover';
+  const wasBrowsing=previous.screen==='home'||previous.screen==='discover';
+  if(browsing&&!wasBrowsing){
+   this.refreshNearby();
+   this.refreshTimer=setInterval(this.refreshNearby,15*60*1000);
+  }else if(!browsing&&wasBrowsing)clearInterval(this.refreshTimer);
+  this.saveProfile();
   if(this.state.toastSerial!==previous.toastSerial){clearTimeout(this.toastTimer);if(this.state.toast){AccessibilityInfo.announceForAccessibility(this.state.toast);this.toastTimer=setTimeout(()=>this.send({type:'clearToast'}),2600);}}
 
   if(previous.screen==='onFriends'&&this.state.screen!=='onFriends'){
@@ -229,30 +315,40 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,Elsewhe
   </Col>;
  }
  directions=(mode:'walking'|'transit'|'driving'='walking')=>{
-  const place=PLACES[this.state.place];
-  const url=`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(place.name+', '+place.address)}&travelmode=${mode}`;
+  const place=placeById(this.state,this.state.place);
+  const url=`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(place.address?place.name+', '+place.address:`${place.coordinates.latitude},${place.coordinates.longitude}`)}&travelmode=${mode}`;
   void Linking.openURL(url).catch(()=>this.send({type:'toast',message:'Could not open directions.'}));
  };
- accessText=(id:PlaceId)=>id==='bookstore'?'Accessible entrance paths':'Wheelchair access unknown';
+ accessText=(id:PlaceId)=>{
+  const access=placeById(this.state,id).access;
+  return id==='bookstore'?'Accessible entrance paths':access==='yes'?'Wheelchair accessible':
+   access==='limited'?'Limited wheelchair access':access==='no'?'Listed as wheelchair inaccessible':'Wheelchair access unknown';
+ };
  accessLabel=(id:PlaceId)=>{
   const text=this.accessText(id);
   return <T size={12} line={16} weight="bold" color={C.plum} accessibilityLabel={text}>♿ {text}</T>;
  };
- placeCardLabel=(id:PlaceId)=>`View ${PLACES[id].name}. ${this.accessText(id)}`;
- priceLabel=(id:PlaceId)=>COST[PLACES[id].price]===0?'Free':`Est. ${money(COST[PLACES[id].price])}`;
- renderLogin(){const s=this.state;return <>
+ placeCardLabel=(id:PlaceId)=>`View ${placeById(this.state,id).name}. ${this.accessText(id)}`;
+ priceLabel=(id:PlaceId)=>{
+  const price=placeById(this.state,id).price;
+  return price===null?'Price unavailable':price==='Free'?'Free':`Est. ${money(COST[price])}`;
+ };
+ venueImage=(place:Place,height:number,width?:number,radius=12)=>place.photo
+  ?<Picture id={place.photo.url} height={height} radius={radius} style={width?{width}:undefined} label={place.photo.alt}/>
+  :<View style={{height,width:width??'100%',borderRadius:radius,backgroundColor:C.sage2,alignItems:'center',justifyContent:'center'}}><Icon name={place.cat==='food'?'coffee':place.environment==='outdoor'?'trees':'map-pin'} size={Math.min(28,height/2)} color={C.plum}/></View>;
+ weatherLabel(){
+  const weather=this.state.weather;
+  return weather?<T size={12} line={18} color={C.mute}>{weather.temperature}°F · {weather.rainNextHour?'Rain likely this hour':weather.goodForOutdoors?'Good conditions for outdoors':'Local weather'} · Open-Meteo</T>:null;
+ }
+ renderLogin(){return <>
   <Brand/>
   <Heading title="Good to see you again." sub="Make free time feel less routine." subSize={15} subLine={22}/>
   <Picture id="f8f428" height={144} radius={24} label="Friends out exploring"/>
-  <Card style={{borderRadius:24,padding:16,gap:8,marginBottom:16}}>
-   <T size={12} line={17} weight="bold" color={C.mute}>Email</T>
-   <Field icon="mail" value={s.email} onChangeText={this.input('email')} placeholder="you@example.com" keyboardType="email-address" autoCapitalize="none" autoCorrect={false} autoComplete="email" accessibilityLabel="Email" testID="email"/>
-   <T size={12} line={17} weight="bold" color={C.mute} style={{marginTop:4}}>Password</T>
-   <Field icon="lock" value={s.pw} onChangeText={this.input('pw')} placeholder="••••••••" secureTextEntry={!s.showPw} autoCapitalize="none" autoCorrect={false} autoComplete="current-password" accessibilityLabel="Password" testID="password" onSubmitEditing={this.action('login')} returnKeyType="go" right={<Tap label={s.showPw?'Hide password':'Show password'} onPress={this.action('togglePw')}><Icon name={s.showPw?'eye':'eye-off'} size={18} color={C.mute}/></Tap>}/>
-   {s.loginErr?<ErrorMessage>{s.loginErr}</ErrorMessage>:null}
-   <Link onPress={this.action('forgot')} style={{marginTop:2,alignSelf:'flex-start'}}>Forgot password?</Link>
-  </Card>
-  <Col gap={12}><Button onPress={this.action('login')}>Log in</Button><Button ghost onPress={this.action('signup')}>Create an account</Button></Col>
+  {!this.state.profileReady?<T color={C.mute}>Loading your preferences…</T>:
+   <Button onPress={()=>{
+    if(this.savedProfile)this.setState({...this.savedProfile,screen:'home'});
+    else this.send({type:'signup'});
+   }}>{this.savedProfile?'Continue':'Get started'}</Button>}
  </>;}
  renderInterests(edit=false){const s=this.state,selected=edit?s.intDraft:s.interests;return <>
   <Brand right={this.backButton()}/>
@@ -264,10 +360,9 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,Elsewhe
  </>;}
  renderOnFriends(){
   const s=this.state,q=s.friendQ.toLowerCase();
-  const demos:PersonId[]=s.contactsSynced?['maya','jess','alex','sophie']:[];
   const phoneContacts=Object.keys(s.importedContacts??{}) as PersonId[];
-  const list=[...phoneContacts,...demos].filter(id=>person(s,id).name.toLowerCase().includes(q)&&!s.friends.includes(id));
-  const showList=s.contactsSynced||phoneContacts.some(id=>!s.friends.includes(id));
+  const list=phoneContacts.filter(id=>person(s,id).name.toLowerCase().includes(q)&&!s.friends.includes(id));
+  const showList=phoneContacts.some(id=>!s.friends.includes(id));
   return <>
   <Brand right={this.backButton()}/>
   <Heading title="Better with friends." sub="Add people you'd be open to exploring with."/>
@@ -284,36 +379,43 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,Elsewhe
     this.setState({manualContactName:''});
    }}>Add by name</Button>
   </Card>
-  {s.contactsSynced?<T size={13} color={C.mute}>Sample friends are listed below.</T>:<Link onPress={this.action('allowContactSync')}>Show sample friends</Link>}
-  {showList?<Field search icon="search" iconSize={18} style={{height:48,borderRadius:16}} value={s.friendQ} onChangeText={this.input('friendQ')} placeholder="Search selected and sample friends…" accessibilityLabel="Search friends" autoCorrect={false}/>:null}
-  {showList?(<Col gap={12}>{list.length?list.map(k=>{const on=s.onboardFriends.includes(k);return <Tap key={k} role="checkbox" selected={on} label={`${person(s,k).name}, ${on?'selected':'not selected'}`} onPress={()=>this.send({type:'onboardFriend',id:k})} style={{height:76,borderRadius:20,borderWidth:1,borderColor:on?C.pink:C.line,backgroundColor:on?C.blush:C.card,paddingVertical:10,paddingHorizontal:12,flexDirection:'row',alignItems:'center',gap:12}}><Avatar id={k}/><Col gap={0} style={{flex:1}}><T size={16} line={21} weight="bold">{person(s,k).name}</T><T size={13} line={18} color={C.mute}>{on?'Selected':'Not selected'}</T></Col><Check on={on}/></Tap>}):<T color={C.mute}>{s.addMode&&!q?'Everyone suggested is already your friend.':`No one matches “${s.friendQ}”.`}</T>}</Col>):null}
+
+  {showList?<Field search icon="search" iconSize={18} style={{height:48,borderRadius:16}} value={s.friendQ} onChangeText={this.input('friendQ')} placeholder="Search selected friends…" accessibilityLabel="Search friends" autoCorrect={false}/>:null}
+  {showList?(<Col gap={12}>{list.length?list.map(k=>{const on=s.onboardFriends.includes(k);return <Tap key={k} role="checkbox" selected={on} label={`${person(s,k).name}, ${on?'selected':'not selected'}`} onPress={()=>this.send({type:'onboardFriend',id:k})} style={{height:76,borderRadius:20,borderWidth:1,borderColor:on?C.pink:C.line,backgroundColor:on?C.blush:C.card,paddingVertical:10,paddingHorizontal:12,flexDirection:'row',alignItems:'center',gap:12}}><Avatar id={k}/><Col gap={0} style={{flex:1}}><T size={16} line={21} weight="bold">{person(s,k).name}</T><T size={13} line={18} color={C.mute}>{on?'Selected':'Not selected'}</T></Col><Check on={on}/></Tap>}):<T color={C.mute}>{s.addMode&&!q?'Everyone listed is already in your friends.':`No one matches “${s.friendQ}”.`}</T>}</Col>):null}
  </>;}
  renderOnFriendsFooter(){const s=this.state;return <Col gap={12} style={{paddingTop:16,paddingHorizontal:20,paddingBottom:20+Math.max(0,(this.props.bottomInset??0)-17),borderTopWidth:1,borderTopColor:'#e7e0dd',backgroundColor:C.bg}}><Button ghost onPress={s.addMode?this.back:()=>this.send({type:'finishOnboard',skip:true})}>{s.addMode?'Cancel':'Skip for now'}</Button><Button onPress={()=>this.send({type:'finishOnboard'})}>{s.addMode?'Add to friends':'Finish → Home'}{s.onboardFriends.length?` (${s.onboardFriends.length})`:''}</Button></Col>;}
  renderHome(){const s=this.state,stats=visitStats(s);return <>
-  <Brand/><Heading title="You have 1 hour free!" sub="A little opening. A new possibility."/>
+  <Brand/><Heading title="Have an hour free?" sub="A little opening. A new possibility."/>
+  {this.weatherLabel()}
   <Button onPress={this.action('toMap')}>Explore Nearby</Button>
   <Button ghost icon="calendar" onPress={()=>this.send({type:'tab',screen:'profile'})}>Calendar &amp; availability</Button>
   <Card onPress={()=>this.send({type:'tab',screen:'profile'})} style={{backgroundColor:C.sage,borderColor:C.sage}}><Row><BubbleIcon icon="map" color={C.plum} bg={C.card}/><Col gap={0} style={{flex:1}}><T size={15} line={20} weight="bold">Your map: {stats.places} places, {s.visits.length} visits</T><T size={12} line={17} color={C.mute}>See everywhere you've gone this month</T></Col><View style={{transform:[{rotate:'180deg'}]}}><Icon name="chevron-left" size={16} color={C.mute}/></View></Row></Card>
   <Row style={{justifyContent:'space-between'}}><H2>Quick picks for you</H2><Link onPress={this.action('editInterests')}>Edit interests</Link></Row>
-  <Col gap={10}>{ranked(s).slice(0,3).map(k=>{const p=PLACES[k];return <Card key={k} onPress={()=>this.openPlace(k)} label={this.placeCardLabel(k)}><Row><Picture id={p.photo.url} height={76} style={{width:78}}/><Col gap={6} style={{flex:1}}><T serif size={20} line={26}>{p.name}</T><T size={12} line={17} color={C.mute}>~{p.mins} min walk · {this.priceLabel(k)}</T>{this.accessLabel(k)}<T size={11} line={14} weight="bold" color={C.plum}>{reason(s,k)}</T></Col></Row></Card>})}</Col>
+  <Col gap={10}>{ranked(s).slice(0,3).map(k=>{const p=placeById(s,k);return <Card key={k} onPress={()=>this.openPlace(k)} label={this.placeCardLabel(k)}><Row>{this.venueImage(p,76,78)}<Col gap={6} style={{flex:1}}><T serif size={20} line={26}>{p.name}</T><T size={12} line={17} color={C.mute}>~{p.mins} min walk · {this.priceLabel(k)}</T>{this.accessLabel(k)}<T size={11} line={14} weight="bold" color={C.plum}>{reason(s,k)}</T></Col></Row></Card>})}</Col>
  </>;}
- renderDiscover(){const s=this.state,vis=visiblePlaces(s),nf=Number(s.filter.maxPrice!==undefined)+(s.filter.walk<15?1:0),{c}=visitStats(s),rk=ranked(s),gk=rk.find(k=>!c[k])||rk[0],g=PLACES[gk];return <>
+ renderDiscover(){const s=this.state,vis=visiblePlaces(s),nf=Number(s.filter.maxPrice!==undefined)+(s.filter.walk<15?1:0),{c}=visitStats(s),gk=vis.find(k=>!c[k])||vis[0],g=gk?placeById(s,gk):null;return <>
   <Brand/>
   <Heading title="Discover" sub="Browse places nearby. Tap one to see details."/>
+  <Row style={{justifyContent:'space-between'}}><T size={12} color={C.mute}>{s.personalLocation?'Near you':'Near Stanford'}</T>
+   {this.props.locate?<Link onPress={()=>void this.useLocation()}>Use my location</Link>:null}
+  </Row>
+  {s.locationStatus?<T size={12} color={C.mute}>{s.locationStatus}</T>:this.weatherLabel()}
   <Field search icon="search" value={s.mapQ} onChangeText={this.input('mapQ')} placeholder="Search for places…" accessibilityLabel="Search for places" autoCorrect={false}/>
   <Button icon="sliders-horizontal" onPress={this.action('filters')} style={{minHeight:50}} label={nf?`Filters, ${nf} active`:'Filters'}>{nf?`Filters (${nf})`:'Filters'}</Button>
-  {!s.mapQ&&!nf?<><T size={12} line={17} weight="bold" color={C.mute} style={{marginBottom:-4}}>Picked for you · {reason(s,gk).replace('Because you like','you like')}</T><Card onPress={()=>this.openPlace(gk)} label={this.placeCardLabel(gk)} style={{gap:6}}><Picture id={g.photo.url} height={100}/><Row style={{justifyContent:'space-between'}}><T serif size={23} line={30}>{g.name}</T>{!c[gk]?<Badge>New to you</Badge>:null}</Row><T color={C.mute}>{g.tag} ~{g.mins} min walk · {this.priceLabel(gk)}</T>{this.accessLabel(gk)}</Card></>:null}
+  {!s.mapQ&&!nf&&gk&&g?<><T size={12} line={17} weight="bold" color={C.mute} style={{marginBottom:-4}}>Picked for you · {reason(s,gk).replace('Because you like','you like')}</T><Card onPress={()=>this.openPlace(gk)} label={this.placeCardLabel(gk)} style={{gap:6}}>{this.venueImage(g,100)}<Row style={{justifyContent:'space-between'}}><T serif size={23} line={30}>{g.name}</T>{!c[gk]?<Badge>New to you</Badge>:null}</Row><T color={C.mute}>{g.tag} ~{g.mins} min walk · {this.priceLabel(gk)}</T>{this.accessLabel(gk)}</Card></>:null}
   <H2 size={16}>Nearby</H2>
-  {vis.length?<Col gap={10}>{Array.from({length:Math.ceil(vis.length/2)},(_,i)=><Row key={i} gap={10} style={{alignItems:'stretch'}}>{vis.slice(i*2,i*2+2).map(k=>{const p=PLACES[k];return <Card key={k} onPress={()=>this.openPlace(k)} label={this.placeCardLabel(k)} style={{padding:10,borderRadius:16,flex:1,gap:6}}><Picture id={p.photo.url} height={72} radius={10}/><T size={14} line={18}>{p.name}</T><Row gap={4}><Icon name="clock" size={12} color={C.mute}/><T size={11} line={14} color={C.mute}>~{p.mins} min walk · {this.priceLabel(k)}</T></Row>{this.accessLabel(k)}<T size={11} line={14} weight="bold" color={c[k]?C.nav:C.plum}>{c[k]?'Been '+c[k]+'×':'New to you'}</T></Card>})}{i===Math.floor(vis.length/2)&&vis.length%2?<View style={{flex:1}}/>:null}</Row>)}</Col>:<Card style={{padding:20,alignItems:'center',gap:4}}><T color={C.mute} style={{textAlign:'center'}}>Nothing nearby matches.</T><Link onPress={this.action('clearFilters')} size={14}>Clear search and filters</Link></Card>}
+  <Link size={11} onPress={()=>void Linking.openURL('https://www.openstreetmap.org/copyright')}>© OpenStreetMap contributors</Link>
+  {vis.length?<Col gap={10}>{Array.from({length:Math.ceil(vis.length/2)},(_,i)=><Row key={i} gap={10} style={{alignItems:'stretch'}}>{vis.slice(i*2,i*2+2).map(k=>{const p=placeById(s,k);return <Card key={k} onPress={()=>this.openPlace(k)} label={this.placeCardLabel(k)} style={{padding:10,borderRadius:16,flex:1,gap:6}}>{this.venueImage(p,72,undefined,10)}<T size={14} line={18}>{p.name}</T><Row gap={4}><Icon name="clock" size={12} color={C.mute}/><T size={11} line={14} color={C.mute}>~{p.mins} min walk · {this.priceLabel(k)}</T></Row>{this.accessLabel(k)}<T size={11} line={14} weight="bold" color={c[k]?C.nav:C.plum}>{c[k]?'Been '+c[k]+'×':'New to you'}</T></Card>})}{i===Math.floor(vis.length/2)&&vis.length%2?<View style={{flex:1}}/>:null}</Row>)}</Col>:<Card style={{padding:20,alignItems:'center',gap:4}}><T color={C.mute} style={{textAlign:'center'}}>Nothing nearby matches.</T><Link onPress={this.action('clearFilters')} size={14}>Clear search and filters</Link></Card>}
  </>;}
- renderExplore(){const s=this.state,p=PLACES[s.place],n=visitStats(s).c[s.place]||0,w=why(s,s.place);return <>
-  <Brand right={this.backButton()}/><Picture id={p.photo.url} height={170} radius={20} label={p.photo.alt}/>
+ renderExplore(){const s=this.state,p=placeById(s,s.place),n=visitStats(s).c[s.place]||0,w=why(s,s.place);return <>
+  <Brand right={this.backButton()}/>{this.venueImage(p,170,undefined,20)}
   <Col gap={4}><T serif accessibilityRole="header" size={30} line={36}>{p.name}</T><T color={C.mute}>{p.tag}</T>
-   <Link onPress={()=>void Linking.openURL('https://commons.wikimedia.org/wiki/File:'+encodeURIComponent(p.photo.filename))}>Photo by {p.photo.author} · CC BY-SA {p.photo.license}</Link></Col>
+   {p.photo?<Link onPress={()=>void Linking.openURL('https://commons.wikimedia.org/wiki/File:'+encodeURIComponent(p.photo!.filename))}>Photo by {p.photo.author} · CC BY-SA {p.photo.license}</Link>:null}</Col>
   <Row gap={8} style={{flexWrap:'wrap'}}><Chip icon="map-pin">~{p.mins} min walk</Chip><Chip icon="wallet">{this.priceLabel(s.place)}</Chip><Chip icon="clock">{p.dur} on site</Chip></Row>
   {this.accessLabel(s.place)}
   {w.length?<Row style={{backgroundColor:C.blush,borderRadius:16,paddingVertical:10,paddingHorizontal:12}}><Icon name="sparkles" size={16} color={C.plum}/><T size={13} line={18} weight="bold" color={C.plum} style={{flex:1}}>Picked for you because you like {w.join(' and ')}</T></Row>:null}
-  <Card style={{gap:8}}><T size={14} line={19} weight="bold">Where it is</T><DetailMap place={s.place}/><T size={13} line={18} color={C.mute}>{p.address} · {n?`You've been here ${n} time${n>1?'s':''}`:"You haven't been here yet"}</T></Card>
+  <Card style={{gap:8}}><T size={14} line={19} weight="bold">Where it is</T><DetailMap id={s.place} place={p}/><T size={13} line={18} color={C.mute}>{p.address||'Address unavailable'} · {n?`You've been here ${n} time${n>1?'s':''}`:"You haven't been here yet"}</T></Card>
+  {p.hours?<Card style={{gap:4}}><T weight="bold">Listed opening hours</T><T color={C.mute}>{p.hours}</T></Card>:null}
   <Card style={{gap:8}}><T weight="bold">Travel options</T><Row gap={14} style={{flexWrap:'wrap'}}>
    <Link onPress={()=>this.directions('walking')}>Walk</Link>
    <Link onPress={()=>this.directions('transit')}>Transit</Link>
@@ -322,9 +424,9 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,Elsewhe
   <Button onPress={this.action('plan')}>Plan a Visit</Button>
  </>;}
  placeSummary(mode:'vibe'|'match'|'solo'|'unmatched'='match'){
-  const s=this.state,p=PLACES[s.place],confirmed=s.screen==='confirmed'||s.screen==='meetup';
+  const s=this.state,p=placeById(s,s.place),confirmed=s.screen==='confirmed'||s.screen==='meetup';
   return <Card style={{gap:8}}>
-   <Picture id={p.photo.url} height={100}/>
+   {this.venueImage(p,100)}
    <T serif size={23} line={30}>{p.name}</T>
    <Row gap={8} style={{flexWrap:'wrap'}}>
     <Chip icon="map-pin">~{p.mins} min walk</Chip>
@@ -336,7 +438,7 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,Elsewhe
  renderAvailability(){
   const s=this.state,a=s.availabilityDraft,profile=s.availabilityFrom==='profile';
   return <>
-   <Brand right={this.backButton()}/><Heading title="When are you free?" sub={profile?'Set the time window for your next outing.':`Choose a time for ${PLACES[s.place].name}. Include travel time.`}/>
+   <Brand right={this.backButton()}/><Heading title="When are you free?" sub={profile?'Set the time window for your next outing.':`Choose a time for ${placeById(s,s.place).name}. Include travel time.`}/>
    <Card style={{gap:10}}>
     <T weight="bold">Date</T>
     <Field value={a.date} onChangeText={value=>this.send({type:'availabilityInput',field:'date',value})} placeholder="YYYY-MM-DD" accessibilityLabel="Date, year-month-day" autoCorrect={false}/>
@@ -344,7 +446,7 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,Elsewhe
     <Field value={a.time} onChangeText={value=>this.send({type:'availabilityInput',field:'time',value})} placeholder="HH:MM (24-hour)" accessibilityLabel="Start time, 24-hour time" autoCorrect={false}/>
     <T weight="bold">Time available</T>
     <Segments items={[30,45,60,90,120].map(value=>({value,label:`${value}m`}))} value={a.minutes} onChange={value=>this.send({type:'availabilityMinutes',value})}/>
-    {!profile?<><T weight="bold">Planned spending (optional)</T><Field value={s.visitSpend} onChangeText={this.input('visitSpend')} keyboardType="decimal-pad" placeholder={String(COST[PLACES[s.place].price])} accessibilityLabel="Planned spending in dollars"/></>:null}
+    {!profile?<><T weight="bold">Planned spending (optional)</T><Field value={s.visitSpend} onChangeText={this.input('visitSpend')} keyboardType="decimal-pad" placeholder="0.00" accessibilityLabel="Planned spending in dollars"/></>:null}
     <T color={C.mute}>{availabilityLabel(a)}</T>
     {s.availabilityError?<ErrorMessage>{s.availabilityError}</ErrorMessage>:null}
    </Card>
@@ -355,37 +457,37 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,Elsewhe
   <Brand right={this.backButton()}/><Heading title="Who would you like to go with?" sub="A little adventure nearby."/>
   {this.placeSummary('vibe')}
   <Card style={{gap:8}}><Col gap={0}><T size={16} line={21} weight="bold">Choose a vibe</T><T size={13} line={18} color={C.mute}>Pick how you want to play this one.</T></Col>
-   {(['solo','friends'] as const).map(mode=>{const on=s.mode===mode;return <Tap key={mode} selected={on} onPress={()=>this.send({type:'mode',value:mode})} style={{height:64,flexDirection:'row',alignItems:'center',gap:12,paddingVertical:10,paddingHorizontal:12,borderRadius:16,borderWidth:1,borderColor:on?C.pink:C.line,backgroundColor:on?C.blush:C.card}}><BubbleIcon icon={mode==='solo'?'user':'users'} size={40} iconSize={18} bg={on?C.pink:C.sand}/><Col gap={0} style={{flex:1}}><T size={15} line={20} weight="bold">{mode==='solo'?'Go solo':"See who's interested"}</T><T size={12} line={16} color={C.mute}>{mode==='solo'?'Keep it low-key and flexible.':'See if your circles want to go, too.'}</T></Col>{on?<Check on size={20}/>:null}</Tap>})}
+   {(['solo','friends'] as const).map(mode=>{const on=s.mode===mode;return <Tap key={mode} selected={on} onPress={()=>this.send({type:'mode',value:mode})} style={{height:64,flexDirection:'row',alignItems:'center',gap:12,paddingVertical:10,paddingHorizontal:12,borderRadius:16,borderWidth:1,borderColor:on?C.pink:C.line,backgroundColor:on?C.blush:C.card}}><BubbleIcon icon={mode==='solo'?'user':'users'} size={40} iconSize={18} bg={on?C.pink:C.sand}/><Col gap={0} style={{flex:1}}><T size={15} line={20} weight="bold">{mode==='solo'?'Go solo':'Pick a circle'}</T><T size={12} line={16} color={C.mute}>{mode==='solo'?'Keep it low-key and flexible.':'Review your circles. Live matching is unavailable.'}</T></Col>{on?<Check on size={20}/>:null}</Tap>})}
   </Card><Button onPress={this.action('hangContinue')}>Continue</Button>
  </>;}
  renderHangCircles(){const s=this.state;return <>
-  <Brand right={this.backButton()}/><Heading title="Who are you open to seeing?" sub="Choose one or more circles to match with for this visit."/>
+  <Brand right={this.backButton()}/><Heading title="Who are you open to seeing?" sub="Review who is in your circles."/>
   <Card style={{gap:12}}>{s.circles.map(c=>{const on=s.hangCircles.includes(c.id),names=c.members.map(k=>person(s,k).name),subtitle=names.length>3?names[0]+' + '+(names.length-1)+' more':names.join(', ')||'No one yet';return <Tap key={c.id} role="checkbox" selected={on} label={c.name} onPress={()=>this.send({type:'hangCircle',id:c.id})} style={{height:67,borderRadius:16,borderWidth:1,borderColor:on?C.pink:C.line,backgroundColor:on?C.blush:C.card,paddingVertical:10,paddingHorizontal:12,flexDirection:'row',alignItems:'center',gap:12}}><View style={{width:74}}>{c.members.length?<AvatarStack members={c.members.slice(0,3)} size={30}/>:<BubbleIcon icon="users" size={30} iconSize={14} bg={c.bg}/>}</View><Col gap={0} style={{flex:1,minWidth:0}}><T size={16} line={21} weight="bold">{c.name}</T><T size={13} line={18} color={C.mute}>{subtitle}</T></Col><Check on={on}/></Tap>})}</Card>
-  {this.privacyNote('Your interest stays private until mutual.')}
-  {s.hangCircles.length?<Button onPress={this.action('findMatch')}>Find a match</Button>:<T size={13} color={C.mute}>Select at least one circle to find a match.</T>}
+  {this.privacyNote('Friend matching is unavailable. Your availability stays on this device.')}
+  <Button onPress={()=>this.send({type:'goSolo'})}>Continue solo</Button>
  </>;}
  privacyNote(text:string){return <Row gap={10} style={{backgroundColor:C.sage,borderRadius:16,padding:12}}><Icon name="lock" size={16} color={C.nav}/><T size={13} line={18} color={C.nav} style={{flex:1}}>{text}</T></Row>;}
- renderMatch(){const s=this.state,p=PLACES[s.place];if(s.matching||!s.matchWith)return <><Heading title="Checking selected circles…"/><T color={C.mute} style={{textAlign:'center'}}>Looking for someone who also wants to try {p.name}.</T><Row gap={6}>{[0,1,2].map(i=><View key={i} style={{width:8,height:8,borderRadius:4,backgroundColor:C.pink,opacity:1-i*.25}}/>)}</Row></>;
+ renderMatch(){const s=this.state,p=placeById(s,s.place);if(s.matching||!s.matchWith)return <><Heading title="Checking selected circles…"/><T color={C.mute} style={{textAlign:'center'}}>Looking for someone who also wants to try {p.name}.</T><Row gap={6}>{[0,1,2].map(i=><View key={i} style={{width:8,height:8,borderRadius:4,backgroundColor:C.pink,opacity:1-i*.25}}/>)}</Row></>;
  const f=person(s,s.matchWith),circleName=circleOf(s,s.matchWith);return <>
   <Brand right={this.closeButton()}/><Heading title="It's a match!" size={32} sub={`You and ${f.name} both want to try ${p.name}.`}/>
   <Row gap={26}><Col gap={4} style={{alignItems:'center'}}><Avatar id="you" size={60}/><T size={12} line={16} weight="bold" color={C.ink2}>You</T></Col><View style={{marginTop:-18}}><Icon name="heart" size={20} color={C.plum}/></View><Col gap={4} style={{alignItems:'center'}}><Avatar id={s.matchWith} size={60}/><T size={12} line={16} weight="bold" color={C.ink2}>{f.name}</T></Col><Badge icon="users" style={{marginTop:-18,alignSelf:'center'}}>{circleName}</Badge></Row>
   {this.placeSummary()}<Col gap={4}><Button onPress={this.action('confirmMeetup')}>Confirm meetup</Button><Button ghost onPress={this.home}>Not now</Button></Col>
  </>;}
- renderNoMatch(){const s=this.state,p=PLACES[s.place],selected=s.hangCircles.map(id=>circle(s,id));return <>
+ renderNoMatch(){const s=this.state,p=placeById(s,s.place),selected=s.hangCircles.map(id=>circle(s,id));return <>
   <Brand right={this.closeButton()}/><Heading title="No one's free for this one" sub={selected.some(c=>c.members.length)?`No one in your selected circles wants to try ${p.name} right now.`:'There are no friends in the selected circles yet.'}/>
   {this.placeSummary('unmatched')}{this.privacyNote('No one was told you were interested.')}
   <Col gap={4}><Button onPress={this.action('goSolo')}>Go solo instead</Button><Button ghost onPress={this.action('otherCircle')}>Change selected circles</Button><Button ghost icon="heart" onPress={this.action('notifyMe')}>Tell me if someone's in</Button></Col>
  </>;}
- renderMeetup(){const s=this.state,k=s.matchWith;if(!k)return this.renderNoMatch();const f=person(s,k),p=PLACES[s.place],circleName=circleOf(s,k);return <>
+ renderMeetup(){const s=this.state,k=s.matchWith;if(!k)return this.renderNoMatch();const f=person(s,k),p=placeById(s,s.place),circleName=circleOf(s,k);return <>
   <Brand right={this.closeButton()}/><Heading title="Meetup confirmed" sub={`A little serendipity. You’re meeting ${f.name} for ${p.name}.`}/>
   {this.placeSummary()}<Row style={{backgroundColor:C.sage,borderRadius:16,paddingVertical:10,paddingHorizontal:12}}><Avatar id={k}/><Col gap={4} style={{alignItems:'flex-start'}}><Badge icon="users">{circleName}</Badge><T size={16} line={21} weight="bold">With {f.name} · confirmed</T></Col></Row>
   <Col gap={4}><Button onPress={()=>this.directions()}>Open directions</Button>{this.calendarAction(s.plans[0])}{s.calendarError?<ErrorMessage>{s.calendarError}</ErrorMessage>:null}<Button ghost onPress={this.home}>Done</Button></Col>
  </>;}
  renderConfirmed(){
-  const s=this.state,p=PLACES[s.place],plan=s.plans[0];
+  const s=this.state,p=placeById(s,s.place),plan=s.plans[0];
   return <>
    <Brand right={this.backButton()}/><Heading title="You're all set!" sub={`Your solo visit to ${p.name} is confirmed.`}/>
-   {this.placeSummary('solo')}<T size={13} line={20} color={C.mute}>{money(plan?.amount??COST[p.price])} in planned spending for this visit.</T>
+   {this.placeSummary('solo')}{plan?.amount!==undefined?<T size={13} line={20} color={C.mute}>{money(plan.amount)} in planned spending for this visit.</T>:null}
    <Col gap={8}><Button ghost icon="map-pin" onPress={()=>this.directions()}>View walking directions</Button>
     {plan?<Button ghost icon="share-2" onPress={()=>void this.shareOuting(`${plan.placeName} · ${plan.when}`)}>Share outing</Button>:null}
     {this.calendarAction(plan)}
@@ -443,6 +545,7 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,Elsewhe
  renderFriends(){const s=this.state;return <>
   <Brand/><Heading title="Friends" sub="Manage your close friends and circles."/>{this.friendsTabs(true)}
   <Card style={{padding:0}}>{s.friends.map((k,i)=><Row key={k} style={{padding:12,...(i?{borderTopWidth:1,borderTopColor:C.blush}:{})}}><Avatar id={k} size={48}/><Col gap={0} style={{flex:1}}><T size={16} line={21} weight="bold">{person(s,k).name}</T><T size={13} line={18} color={C.mute}>{circleOf(s,k)}</T></Col><Link onPress={()=>this.removeFriend(k)}>Remove</Link></Row>)}</Card>
+  {!s.friends.length?<T color={C.mute}>Add people you know to organize them into circles.</T>:null}
   <Button ghost icon="plus" style={{marginTop:4}} onPress={this.action('friendsAdd')}>Add friends</Button>
  </>;}
  renderCircles(){const s=this.state;return <>
@@ -466,7 +569,7 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,Elsewhe
  </>;}
  renderProfile(){const s=this.state,st=visitStats(s),recent=[...s.visits].reverse(),srow:ViewStyle={paddingVertical:12};return <>
   <Brand/>
-  <Row><Avatar id="you" size={60}/><Col gap={0} style={{minWidth:0,flex:1}}><T accessibilityRole="header" size={26} line={32} weight="semibold" color={C.plum} style={{letterSpacing:-.45}}>{displayName(s)}</T><T size={13} line={18} color={C.mute}>{s.email||'Stanford campus'}</T></Col></Row>
+  <Row><Avatar id="you" size={60}/><Col gap={0} style={{minWidth:0,flex:1}}><T accessibilityRole="header" size={26} line={32} weight="semibold" color={C.plum} style={{letterSpacing:-.45}}>{displayName(s)}</T><T size={13} line={18} color={C.mute}>{s.email||'On this device'}</T></Col></Row>
   <Col gap={10}><H2>Calendar</H2><Card style={{paddingVertical:4,paddingHorizontal:12}}>
    <Row style={srow}><BubbleIcon icon="calendar" size={36} iconSize={18}/>
     <Col gap={0} style={{flex:1}}><T size={14} weight="bold">My availability</T><T size={12} color={C.mute}>{availabilityLabel(s.availability)}</T></Col>
@@ -488,13 +591,14 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,Elsewhe
    </Row>):<T size={13} color={C.mute} style={{paddingVertical:12}}>Confirm an outing to add it to your calendar.</T>}
   </Card></Col>
   <Col gap={10}><Row style={{justifyContent:'space-between'}}><H2>Your map</H2><Segments items={[{value:'map' as const,label:'Map'},{value:'list' as const,label:'List'}]} value={s.mapView} onChange={value=>this.send({type:'mapView',value})} height={30} style={{width:140}}/></Row>
-   <Card style={{gap:10}}>{s.mapView==='map'?<><VisitMap state={s} onPlace={this.openPlace}/><T size={12} line={17} color={C.mute}>Drag to explore the map. Tap a place to see its details. The line connects your visits in order.</T></>:<Col gap={0}>{recent.map((v,i)=>{const p=PLACES[v.p];return <Tap key={i} onPress={()=>this.openPlace(v.p)} style={{flexDirection:'row',alignItems:'center',gap:12,paddingVertical:12,...(i?{borderTopWidth:1,borderTopColor:C.blush}:{})}}><Picture id={p.photo.url} height={44} radius={10} style={{width:44}}/><Col gap={0} style={{flex:1}}><T size={14} line={19} weight="bold">{p.name}</T><T size={12} line={16} color={C.mute}>{v.d}{v.w?' · with '+person(s,v.w).name:' · solo'}</T></Col></Tap>})}</Col>}
+   <Card style={{gap:10}}>{s.mapView==='map'?<><VisitMap state={s} onPlace={this.openPlace}/><T size={12} line={17} color={C.mute}>Drag to explore the map. Tap a place to see its details. The line connects your visits in order.</T></>:<Col gap={0}>{recent.map((v,i)=>{const p=placeById(s,v.p);return <Tap key={i} onPress={()=>this.openPlace(v.p)} style={{flexDirection:'row',alignItems:'center',gap:12,paddingVertical:12,...(i?{borderTopWidth:1,borderTopColor:C.blush}:{})}}>{this.venueImage(p,44,44,10)}<Col gap={0} style={{flex:1}}><T size={14} line={19} weight="bold">{p.name}</T><T size={12} line={16} color={C.mute}>{v.d}{v.w?' · with '+person(s,v.w).name:' · solo'}</T></Col></Tap>})}</Col>}
     <Row gap={8}>{[[String(st.places),'places'],[(st.mins/60).toFixed(1)+'h','out exploring'],[String(st.withF),'with friends']].map(([val,label])=><Col key={label} gap={0} style={{flex:1,backgroundColor:C.sand,borderRadius:14,paddingVertical:8,paddingHorizontal:4,alignItems:'center'}}><T size={18} line={22} weight="bold" style={{fontVariant:['tabular-nums']}}>{val}</T><T size={11} line={14} color={C.mute}>{label}</T></Col>)}</Row>
-    <T size={13} line={18}>Your spot: <T size={13} line={18} weight="bold">{PLACES[st.top].name}</T>, {st.c[st.top]} visits.</T>
+    {st.top?<T size={13} line={18}>Your spot: <T size={13} line={18} weight="bold">{placeById(s,st.top!).name}</T>, {st.c[st.top]} visits.</T>:<T size={13} color={C.mute}>No recorded visits yet.</T>}
    </Card>
   </Col>
   <Col gap={10}><Row style={{justifyContent:'space-between'}}><H2>Interests</H2><Link onPress={this.action('editInterests')}>Edit</Link></Row><Card style={{flexDirection:'row',flexWrap:'wrap',gap:8}}>{s.interests.length?s.interests.map(n=>{const icon=INTERESTS.find(x=>x[0]===n)?.[1]||'sparkles';return <Row key={n} gap={6} style={{height:30,paddingHorizontal:10,borderRadius:15,backgroundColor:C.blush2}}><Icon name={icon} size={14} color={C.plum}/><T size={12} line={16} weight="bold" color={C.plum}>{n}</T></Row>}):<T size={13} line={18} color={C.mute}>No interests yet. Add a few so picks fit you.</T>}</Card></Col>
-  <Col gap={10}><H2>Settings</H2><Card style={{paddingVertical:4,paddingHorizontal:12}}><Row style={srow}><T size={14} line={19} weight="bold" style={{flex:1}}>Free-time nudges</T><Toggle on={s.notif} label="Free-time nudges" onPress={()=>this.send({type:'toggle',field:'notif'})}/></Row><Row style={{...srow,borderTopWidth:1,borderTopColor:C.blush}}><Tap onPress={()=>this.send({type:'tab',screen:'budget'})} style={{flex:1}}><T size={14} line={19} weight="bold">Spending budget</T></Tap><T size={13} line={18} color={C.mute}>Set by category</T></Row></Card><Button ghost icon="log-out" onPress={this.action('logout')}>Log out</Button></Col>
+  {s.storageError?<T size={13} color={C.mute}>Device storage unavailable. Changes may not persist.</T>:null}
+  <Col gap={10}><H2>Settings</H2><Card style={{paddingVertical:4,paddingHorizontal:12}}><Row style={srow}><T size={14} line={19} weight="bold" style={{flex:1}}>Free-time nudges</T><Toggle on={s.notif} label="Free-time nudges" onPress={()=>this.send({type:'toggle',field:'notif'})}/></Row><Row style={{...srow,borderTopWidth:1,borderTopColor:C.blush}}><Tap onPress={()=>this.send({type:'tab',screen:'budget'})} style={{flex:1}}><T size={14} line={19} weight="bold">Spending budget</T></Tap><T size={13} line={18} color={C.mute}>Set by category</T></Row></Card><Button ghost icon="log-out" onPress={this.action('logout')}>Return to welcome</Button></Col>
  </>;}
  renderSheet(){const s=this.state;if(!s.sheet)return null;return <View accessibilityViewIsModal style={{position:'absolute',top:0,left:0,right:0,bottom:0,justifyContent:'flex-end',zIndex:15}}><Pressable onPress={this.action('closeSheet')} accessibilityRole="button" accessibilityLabel="Close dialog" style={{position:'absolute',top:0,left:0,right:0,bottom:0,backgroundColor:'rgba(41,37,36,.35)'}}/><Col gap={14} style={{backgroundColor:C.bg,borderTopLeftRadius:24,borderTopRightRadius:24,padding:20,paddingBottom:20+(this.props.bottomInset??0)}}>
   {s.sheet==='filters'?<><Row style={{justifyContent:'space-between'}}><H2>Filters</H2><Round icon="x" iconSize={16} label="Close filters" onPress={this.action('closeSheet')}/></Row><Row style={{justifyContent:'space-between'}}><T weight="bold">Estimated price per person</T><T>{s.filter.maxPrice===undefined?'Any price':s.filter.maxPrice===0?'Free only':`Up to ${money(s.filter.maxPrice)}`}</T></Row><DollarSlider max={50} anyAtMax value={s.filter.maxPrice??50} label="Maximum price per person" onChange={value=>this.send({type:'maxPrice',value})}/><T size={12} line={17} weight="bold" color={C.mute}>Walking time</T><Segments items={[{value:6,label:'6 min'},{value:10,label:'10 min'},{value:15,label:'Any'}]} value={s.filter.walk} onChange={value=>this.send({type:'walk',value})}/><Row gap={10}><Button ghost style={{flex:1,width:undefined}} onPress={this.action('clearFilters')}>Clear</Button><Button style={{flex:2,width:undefined}} onPress={this.action('closeSheet')}>Show {visiblePlaces(s).length} places</Button></Row></>:<><H2>Reset your password</H2><T color={C.mute}>We'll email a reset link to the address below.</T><Field icon="mail" value={s.resetEmail} onChangeText={this.input('resetEmail')} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} placeholder="you@example.com" accessibilityLabel="Reset email"/>{s.resetError?<ErrorMessage>Enter a valid email address.</ErrorMessage>:null}<Button onPress={this.action('sendReset')}>Send reset link</Button></>}

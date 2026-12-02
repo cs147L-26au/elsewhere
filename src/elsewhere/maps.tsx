@@ -3,13 +3,13 @@ import {Image, Linking, PanResponder, Pressable, View, type GestureResponderEven
 import Svg, {Polyline} from 'react-native-svg';
 import {C} from './theme';
 import {Row,T} from './ui';
-import {PLACES,PLACE_IDS,visitStats,type PlaceId,type State} from './model';
+import {placeById,visitStats,type Place,type PlaceId,type State} from './model';
 
 type Coordinates = {latitude:number; longitude:number};
 type Point = {x:number; y:number};
 type Camera = {center:Point; zoom:number};
 type Size = {width:number; height:number};
-type MapPin = {id:PlaceId; visits?:number; onPress?:()=>void};
+type MapPin = {id:PlaceId; place:Place; visits?:number; onPress?:()=>void};
 
 const TILE_SIDE = 256;
 const MIN_ZOOM = 3;
@@ -108,7 +108,7 @@ function StreetMap({center,zoom,height,pins,trail=[]}:{
   const dx=wrap(point.x-camera.center.x+.5,1)-.5;
   return {x:size.width/2+dx*scale,y:point.y*scale-top};
  };
- const visiblePins = pins.map(pin=>({...pin,...screenPoint(PLACES[pin.id].coordinates)}))
+ const visiblePins = pins.map(pin=>({...pin,...screenPoint(pin.place.coordinates)}))
   .filter(pin=>size.width && pin.x>=0 && pin.x<=size.width && pin.y>=0 && pin.y<=size.height);
  // The visit trail is local to campus. Do not draw a wrapped line across the world.
  const showTrail = Math.abs(camera.center.x-project(CAMPUS).x)<.05 && camera.zoom>=13 && trail.length>1;
@@ -135,7 +135,7 @@ function StreetMap({center,zoom,height,pins,trail=[]}:{
     </Svg>:null}
    </View>
    {visiblePins.map(pin=>{
-    const label=PLACES[pin.id].name;
+    const label=pin.place.name;
     const count=pin.visits===undefined?'':` · ${pin.visits}`;
     return <React.Fragment key={pin.id}>
     <View pointerEvents="none" style={{position:'absolute',left:pin.x-4,top:pin.y-4,width:8,height:8,
@@ -166,17 +166,17 @@ function StreetMap({center,zoom,height,pins,trail=[]}:{
     <MapButton label="Recenter map" text="Recenter" onPress={()=>update(initial.center,initial.zoom)}/>
    </Row>
   </Row>
-  <T size={11} line={16} color={C.mute}>Venue pins are approximate for this prototype.</T>
+  <T size={11} line={16} color={C.mute}>Pins mark the mapped venue location.</T>
  </View>;
 }
 
-export function DetailMap({place}:{place:PlaceId}) {
- return <StreetMap key={place} center={PLACES[place].coordinates} zoom={17} height={210} pins={[{id:place}]}/>;
+export function DetailMap({id,place}:{id:PlaceId;place:Place}){
+ return <StreetMap key={id} center={place.coordinates} zoom={17} height={210} pins={[{id,place}]}/>;
 }
 
-export function VisitMap({state,onPlace}:{state:State; onPlace:(p:PlaceId)=>void}) {
- const {c} = visitStats(state);
- const pins = PLACE_IDS.map(id=>({id,visits:c[id]||0,onPress:()=>onPlace(id)}));
- return <StreetMap center={CAMPUS} zoom={16} height={300} pins={pins}
-  trail={[CAMPUS,...state.visits.map(visit=>PLACES[visit.p].coordinates)]}/>;
+export function VisitMap({state,onPlace}:{state:State; onPlace:(p:PlaceId)=>void}){
+ const {c}=visitStats(state);
+ const pins=(Object.keys(c) as PlaceId[]).map(id=>({id,place:placeById(state,id),visits:c[id]||0,onPress:()=>onPlace(id)}));
+ return <StreetMap center={pins[0]?.place.coordinates??CAMPUS} zoom={16} height={300} pins={pins}
+  trail={state.visits.map(visit=>placeById(state,visit.p).coordinates)}/>;
 }

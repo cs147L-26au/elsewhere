@@ -1,5 +1,5 @@
 /** Demo data, copy and state transitions ported from your original prototype.
- * Friends and visit history are seeded fixtures. Venue records describe real campus destinations.
+ * The bundled Stanford venues are available when the live catalog cannot load.
  * Keeping the model separate makes the original three tasks independently testable.
  */
 import {
@@ -11,10 +11,11 @@ import {
     type BudgetTier,
     type PlacePriceTier,
   } from './pricing';
-export type PlaceId = 'matcha' | 'gallery' | 'bookstore' | 'cattown' | 'golf';
-type DemoPersonId = 'tom' | 'jake' | 'sarah' | 'lynn' | 'maya' | 'jess' | 'alex' | 'sophie';
+type StanfordPlaceId = 'matcha' | 'gallery' | 'bookstore' | 'cattown' | 'golf';
+export type PlaceId = StanfordPlaceId | `osm:${string}`;
+import type {Weather} from './nearby';
 type ContactPersonId = `contact:${string}`;
-export type PersonId = DemoPersonId | ContactPersonId;
+export type PersonId = ContactPersonId;
 export interface PhoneContact {id:string;name:string}
 export type Frequency = 'daily' | 'weekly' | 'monthly';
 export type Category = 'food' | 'act' | 'other';
@@ -26,15 +27,16 @@ export type Screen = 'login' | 'interests' | 'onFriends' | 'home' | 'discover' |
 export type CircleId = 'close' | 'friends' | 'acq';
 export type Tab = 'home' | 'discover' | 'circles' | 'budget' | 'profile';
 export interface Place {
- name:string; mins:number; price:Price; tag:string; cat:Category; dur:string;
+ name:string; mins:number; price:Price|null; tag:string; cat:Category; dur:string;
  address:string; coordinates:{latitude:number;longitude:number};
- photo:{url:string;filename:string;alt:string;author:string;license:string};
+ environment?:'indoor'|'outdoor'|'unknown'; interests?:string[]; hours?:string; access?:string;
+ photo?:{url:string;filename:string;alt:string;author:string;license:string};
 }
-function photo(filename:string,path:string,alt:string,author:string,license:string):Place['photo']{
+function photo(filename:string,path:string,alt:string,author:string,license:string):NonNullable<Place['photo']>{
  const file=encodeURIComponent(filename);
  return {url:`https://upload.wikimedia.org/wikipedia/commons/thumb/${path}/${file}/960px-${file}`,filename,alt,author,license};
 }
-export const PLACES: Record<PlaceId, Place> = {
+export const PLACES: Record<StanfordPlaceId, Place> = {
  matcha:{name:'CoHo Coffee House',mins:4,price:'$',tag:'Grab a coffee at Tresidder Memorial Union.',cat:'food',dur:'About 30 min',
   address:'459 Lagunita Dr, Stanford, CA',coordinates:{latitude:37.424328,longitude:-122.170494},
   photo:photo('Tresidder_Memorial_Union_outside.jpg','3/3a','Tresidder Memorial Union exterior','Suiren2022','4.0')},
@@ -51,11 +53,9 @@ export const PLACES: Record<PlaceId, Place> = {
   address:'328 Lomita Dr, Stanford, CA',coordinates:{latitude:37.432257,longitude:-122.170920},
   photo:photo('The_Three_Shades_sculpture_by_Rodin;_front_side.JPG','4/47','Rodin’s The Three Shades at Stanford','Emw','3.0')},
 };
-export const PLACE_IDS = Object.keys(PLACES) as PlaceId[];
-export const TAGS: Record<PlaceId, string[]> = {matcha:['Cafés','Food'],gallery:['Art','Events'],bookstore:['Art'],cattown:['Outdoors','Wellness'],golf:['Outdoors','Art']};
-export const WANTS: Partial<Record<PersonId, PlaceId[]>> = {jake:['golf','cattown'],lynn:['gallery','matcha'],tom:['bookstore','golf'],sarah:['matcha','cattown'],maya:['cattown','gallery'],jess:['matcha','bookstore'],alex:['golf'],sophie:['bookstore','gallery']};
+export const PLACE_IDS = Object.keys(PLACES) as StanfordPlaceId[];
+const TAGS: Record<StanfordPlaceId, string[]> = {matcha:['Cafés','Food'],gallery:['Art','Events'],bookstore:['Art'],cattown:['Outdoors','Wellness'],golf:['Outdoors','Art']};
 export const COST: Record<Price, number> = {'$':8,'$$':15,'Free':0};
-export const PEOPLE: Partial<Record<PersonId,{name:string;img:string}>> = {tom:{name:'Tom',img:'9a1b2b'},jake:{name:'Jake',img:'1cc666'},sarah:{name:'Sarah',img:'910a5e'},lynn:{name:'Lynn',img:'44f362'},maya:{name:'Maya',img:'c8b87f'},jess:{name:'Jess',img:'334bcc'},alex:{name:'Alex',img:'bb7ce7'},sophie:{name:'Sophie',img:'9d3b38'}};
 export const INTERESTS = [['Cafés','coffee'],['Art','palette'],['Music','music'],['Outdoors','trees'],['Food','utensils-crossed'],['Events','calendar'],['Wellness','heart'],['Surprise me','sparkles']] as const;
 export const FREQ = {daily:{label:'Daily',period:'today',per:'per day',title:'Today'},weekly:{label:'Weekly',period:'this week',per:'per week',title:'This Week'},monthly:{label:'Monthly',period:'this month',per:'per month',title:'This Month'}};
 export const FREQUENCIES = Object.keys(FREQ) as Frequency[];
@@ -63,10 +63,14 @@ export const TAB_OF: Partial<Record<Screen, Tab>> = {noMatch:'discover',home:'ho
 export interface Circle {id:CircleId;name:string;members:PersonId[];bg:string}
 export interface Visit {p:PlaceId;d:string;w?:PersonId}
 export interface Availability {date:string;time:string;minutes:number}
-export interface Plan {amount?:number;p:PlaceId;when:string;cal:boolean;startAt:string;endAt:string;placeName:string;description:string;w?:PersonId}
+export interface Plan {amount?:number;p:PlaceId;when:string;cal:boolean;startAt:string;endAt:string;placeName:string;description:string;location?:string;category?:Category;w?:PersonId}
+export function planLocation(plan:Plan){
+ return plan.location??PLACES[plan.p as StanfordPlaceId]?.address??'';
+}
 export interface State {
+ venues:Partial<Record<PlaceId,Place>>; nearbyIds:PlaceId[]|null; weather:Weather|null;
  screen:Screen;hist:Screen[]; email:string;pw:string;showPw:boolean;loginErr:string;
- interests:string[];intErr:boolean;onboardFriends:PersonId[];friendQ:string;addMode:boolean;contactsSynced:boolean;contactPromptOpen:boolean;
+ interests:string[];intErr:boolean;onboardFriends:PersonId[];friendQ:string;addMode:boolean;
  importedContacts:Partial<Record<PersonId,string>>;friends:PersonId[];circles:Circle[];place:PlaceId;mapQ:string;filter:{price:Price[];walk:number;maxPrice?:number};
  availability:Availability;availabilityDraft:Availability;availabilityFrom:'profile'|'outing';availabilityError:string;visitSpend:string;
  sheet:null|'filters'|'forgot';resetEmail:string;resetError:boolean;
@@ -79,24 +83,24 @@ export interface State {
  toast:string;toastSerial:number;
 }
 export function fresh():State {return {
-budgetPrefs: { ...DEFAULT_BUDGET_PREFS }, // budget slider prefs
+venues:{},nearbyIds:null,weather:null,
+ budgetPrefs: { ...DEFAULT_BUDGET_PREFS },
  screen:'login',hist:[],email:'',pw:'',showPw:false,loginErr:'',
- interests:[],intErr:false,onboardFriends:[],friendQ:'',addMode:false,contactsSynced:false,contactPromptOpen:false,
+ interests:[],intErr:false,onboardFriends:[],friendQ:'',addMode:false,
  importedContacts:{},
- friends:['tom','jake','sarah','lynn'],
- circles:[{id:'close',name:'Close Friends',members:['jake','lynn'],bg:'#ede0e8'},{id:'friends',name:'Friends',members:['tom','sarah'],bg:'#f2ecdf'},{id:'acq',name:'Acquaintances',members:[],bg:'#e7eddf'}],
+ friends:[],
+ circles:[{id:'close',name:'Close Friends',members:[],bg:'#ede0e8'},{id:'friends',name:'Friends',members:[],bg:'#f2ecdf'},{id:'acq',name:'Acquaintances',members:[],bg:'#e7eddf'}],
  place:'golf',mapQ:'',filter:{price:[],walk:15},sheet:null,resetEmail:'',resetError:false,
  availability:defaultAvailability(),availabilityDraft:defaultAvailability(),availabilityFrom:'outing',availabilityError:'',visitSpend:'',
  mode:'friends',hangCircles:['close'],matchWith:null,matching:false,
  budget:{freq:'weekly',amt:{daily:10,weekly:50,monthly:200},spent:{daily:{food:5,act:0,other:0},weekly:{food:15,act:5,other:5},monthly:{food:60,act:25,other:15}}},
  draft:null,customOpen:false,customText:'',budErr:false,lastSave:null,
  editCircle:'close',circleDraft:[],circleQ:'',lastVisit:null,
- visits:[{p:'matcha',d:'Oct 3'},{p:'bookstore',d:'Oct 8'},{p:'matcha',d:'Oct 12',w:'jess'},{p:'gallery',d:'Oct 17'},{p:'bookstore',d:'Oct 21',w:'lynn'},{p:'matcha',d:'Oct 24'}],
+ visits:[],
  plans:[],notif:true,intDraft:[],mapView:'map',toast:'',toastSerial:0,
 };}
 export function person(s:State,id:PersonId){
- const demo=PEOPLE[id];
- return demo??{name:s.importedContacts?.[id]??'Unknown contact',img:undefined};
+ return {name:s.importedContacts[id]??'Unknown contact'};
 }
 function discardUnaddedContacts(s:State){
  const added=new Set<string>(s.friends);
@@ -106,13 +110,61 @@ export const money=(n:number)=>'$'+(Math.round(n*100)/100).toString();
 export const circle=(s:State,id:CircleId)=>s.circles.find(c=>c.id===id)!;
 export const circleOf=(s:State,k:PersonId)=>s.circles.find(c=>c.members.includes(k))?.name||'No circle assigned';
 export const displayName=(s:State)=>{const n=s.email.split('@')[0].split(/[._\d+-]/)[0];return n?n[0].toUpperCase()+n.slice(1):'You'};
-export function visitStats(s:State){const c:Partial<Record<PlaceId,number>>={};s.visits.forEach(v=>c[v.p]=(c[v.p]||0)+1);const ids=Object.keys(c) as PlaceId[];const top=[...ids].sort((a,b)=>(c[b]||0)-(c[a]||0))[0]||'matcha';return {c,places:ids.length,top,mins:s.visits.reduce((a,v)=>a+parseInt(PLACES[v.p].dur.replace(/\D/g,'')),0),withF:s.visits.filter(v=>v.w).length};}
-export const why=(s:State,k:PlaceId)=>TAGS[k].filter(t=>s.interests.includes(t));
-export function budgetCategoryForPlace(k:PlaceId):BudgetInterest {const p=PLACES[k],tags=TAGS[k];if(p.cat==='food')return 'food';if(tags.includes('Outdoors'))return 'outdoors';if(tags.includes('Art'))return 'arts';if(tags.includes('Wellness'))return 'wellness';return 'activities';}
-export function placePriceTier(k:PlaceId):PlacePriceTier {return demoPriceToTier(PLACES[k].price);}
-export function placeBudgetMatch(s:State,k:PlaceId):boolean|null {return priceFitsBudget(placePriceTier(k),s.budgetPrefs[budgetCategoryForPlace(k)]);}
-export function ranked(s:State){const vc=visitStats(s).c,sur=s.interests.includes('Surprise me');const pool=PLACE_IDS.map(k=>({k,s:why(s,k).length*2+(sur&&!vc[k]?1:0)})).sort((a,b)=>b.s-a.s||PLACES[a.k].mins-PLACES[b.k].mins);const out:PlaceId[]=[],seen=new Set<string>();while(pool.length){let i=pool.findIndex(x=>x.s>0&&why(s,x.k).some(t=>!seen.has(t)));if(i<0)i=0;const [x]=pool.splice(i,1);why(s,x.k).forEach(t=>seen.add(t));out.push(x.k)}return out.map((k,index)=>({k,index,match:placeBudgetMatch(s,k)})).sort((a,b)=>{const priority=(match:boolean|null)=>match===true?0:match===null?1:2;return priority(a.match)-priority(b.match)||a.index-b.index;}).map(item=>item.k);}
-export function reason(s:State,k:PlaceId){const w=why(s,k);return w.length?'Because you like '+w.join(' and '):s.interests.includes('Surprise me')&&!visitStats(s).c[k]?'Something new for you':'Popular nearby';}
+export function placeById(s:State,id:PlaceId):Place {
+ return s.venues[id]??PLACES[id as StanfordPlaceId];
+}
+function tagsFor(s:State,id:PlaceId){
+ return placeById(s,id).interests??TAGS[id as StanfordPlaceId]??[];
+}
+function placeEnvironment(s:State,id:PlaceId){
+ return placeById(s,id).environment??(id==='golf'||id==='cattown'?'outdoor':'indoor');
+}
+export const why=(s:State,id:PlaceId)=>tagsFor(s,id).filter(tag=>s.interests.includes(tag));
+export function visitStats(s:State){
+ const counts:Partial<Record<PlaceId,number>>={};
+ for(const visit of s.visits)counts[visit.p]=(counts[visit.p]??0)+1;
+ const ids=Object.keys(counts) as PlaceId[];
+ const top=[...ids].sort((a,b)=>(counts[b]??0)-(counts[a]??0))[0];
+ const mins=s.visits.reduce((sum,visit)=>sum+parseInt(placeById(s,visit.p).dur.replace(/\D/g,'')),0);
+ return {c:counts,places:ids.length,top,mins,withF:s.visits.filter(visit=>visit.w).length};
+}
+export function budgetCategoryForPlace(k:PlaceId,s?:State):BudgetInterest {
+ const p=s?placeById(s,k):PLACES[k as StanfordPlaceId];
+ const tags=s?tagsFor(s,k):TAGS[k as StanfordPlaceId];
+ if(p.cat==='food')return 'food';
+ if(tags.includes('Outdoors'))return 'outdoors';
+ if(tags.includes('Art'))return 'arts';
+ if(tags.includes('Wellness'))return 'wellness';
+ return 'activities';
+}
+export function placePriceTier(k:PlaceId,s?:State):PlacePriceTier {
+ const price=(s?placeById(s,k):PLACES[k as StanfordPlaceId]).price;
+ return price===null?null:demoPriceToTier(price);
+}
+export function placeBudgetMatch(s:State,k:PlaceId){
+ return priceFitsBudget(placePriceTier(k,s),s.budgetPrefs[budgetCategoryForPlace(k,s)]);
+}
+function weatherPreference(s:State,id:PlaceId){
+ const environment=placeEnvironment(s,id);
+ if(s.weather?.rainNextHour)return environment==='indoor'?0:environment==='unknown'?1:2;
+ if(s.weather?.goodForOutdoors)return environment==='outdoor'?0:1;
+ return 0;
+}
+export function ranked(s:State){
+ const visits=visitStats(s).c,surprise=s.interests.includes('Surprise me');
+ const budgetPriority=(id:PlaceId)=>{const fits=placeBudgetMatch(s,id);return fits===false?1:0;};
+ const score=(id:PlaceId)=>why(s,id).length*2+(surprise&&!visits[id]?1:0);
+ return [...(s.nearbyIds??PLACE_IDS)].sort((a,b)=>
+  budgetPriority(a)-budgetPriority(b)||weatherPreference(s,a)-weatherPreference(s,b)
+  ||score(b)-score(a)||placeById(s,a).mins-placeById(s,b).mins);
+}
+export function reason(s:State,id:PlaceId){
+ if(s.weather?.rainNextHour&&placeEnvironment(s,id)==='indoor')return 'Indoors for the rain';
+ if(s.weather?.goodForOutdoors&&placeEnvironment(s,id)==='outdoor')return 'Good weather for outdoors';
+ const matching=why(s,id);
+ return matching.length?'Because you like '+matching.join(' and ')
+  :s.interests.includes('Surprise me')&&!visitStats(s).c[id]?'Something new for you':'Nearby';
+}
 export function budgetCalc(s:State){
  const b=s.budget,f=b.freq,sp={...b.spent[f]},from=new Date();
  from.setHours(0,0,0,0);
@@ -123,15 +175,25 @@ export function budgetCalc(s:State){
  else until.setDate(until.getDate()+(f==='weekly'?7:1));
  for(const plan of s.plans){
   const start=Date.parse(plan.startAt);
-  if(plan.amount!==undefined&&start>=from.getTime()&&start<until.getTime())sp[PLACES[plan.p].cat]+=plan.amount;
+  if(plan.amount!==undefined&&start>=from.getTime()&&start<until.getTime())sp[plan.category??placeById(s,plan.p).cat]+=plan.amount;
  }
  const spent=Math.round((sp.food+sp.act+sp.other)*100)/100;
  return {f,amt:b.amt[f],sp,spent,rem:Math.round((b.amt[f]-spent)*100)/100};
 }
-export function visiblePlaces(s:State){const q=s.mapQ.trim().toLowerCase(),f=s.filter,r=ranked(s);return PLACE_IDS.filter(k=>{const p=PLACES[k];return(!q||p.name.toLowerCase().includes(q))&&(!f.price.length||f.price.includes(p.price))&&(f.maxPrice===undefined||COST[p.price]<=f.maxPrice)&&(f.walk>=15||p.mins<=f.walk)&&placeBudgetMatch(s,k)!==false}).sort((a,b)=>r.indexOf(a)-r.indexOf(b));}
+export function visiblePlaces(s:State){
+ const query=s.mapQ.trim().toLowerCase(),filter=s.filter;
+ return ranked(s).filter(id=>{
+  const place=placeById(s,id),price=place.price;
+  return (!query||[place.name,place.address,place.tag].some(value=>value.toLowerCase().includes(query)))
+   &&(!filter.price.length||(price!==null&&filter.price.includes(price)))
+   &&(filter.maxPrice===undefined||(price!==null&&COST[price]<=filter.maxPrice))
+   &&(filter.walk>=15||place.mins<=filter.walk)
+   &&placeBudgetMatch(s,id)!==false;
+ });
+}
 export function activeTab(s:State):Tab|undefined {if(s.screen==='explore'){const prev=s.hist[s.hist.length-1];if(prev&&TAB_OF[prev])return TAB_OF[prev];}return TAB_OF[s.screen];}
 export type InputField='email'|'pw'|'friendQ'|'mapQ'|'circleQ'|'resetEmail'|'customText'|'visitSpend';
-export type SimpleAction = 'back'|'home'|'togglePw'|'login'|'signup'|'forgot'|'sendReset'|'toFriends'|'toMap'|'editInterests'|'saveInterests'|'friendsAdd'|'filters'|'closeSheet'|'clearFilters'|'plan'|'hangContinue'|'findMatch'|'finishMatch'|'goSolo'|'otherCircle'|'notifyMe'|'confirmMeetup'|'budget'|'editBudget'|'custom'|'saveBudget'|'circles'|'friendsTab'|'saveCircle'|'logout'|'clearToast'|'requestContactSync'|'allowContactSync'|'cancelContactSync'|'editAvailability'|'saveAvailability';
+export type SimpleAction = 'back'|'home'|'togglePw'|'login'|'signup'|'forgot'|'sendReset'|'toFriends'|'toMap'|'editInterests'|'saveInterests'|'friendsAdd'|'filters'|'closeSheet'|'clearFilters'|'plan'|'hangContinue'|'findMatch'|'finishMatch'|'goSolo'|'otherCircle'|'notifyMe'|'confirmMeetup'|'budget'|'editBudget'|'custom'|'saveBudget'|'circles'|'friendsTab'|'saveCircle'|'logout'|'clearToast'|'editAvailability'|'saveAvailability';
 export type Action = {type:SimpleAction}|{type:'selectPhoneContact';contact:PhoneContact}|{type:'availabilityInput';field:'date'|'time';value:string}|{type:'availabilityMinutes'|'maxPrice';value:number}|{type:'removeFriend';id:PersonId}|{type:'budgetTier';category:BudgetInterest;value:BudgetTier}|{type:'input';field:InputField;value:string}|{type:'go';screen:Screen}|{type:'tab';screen:Tab}|{type:'place';id:PlaceId}|{type:'interest'|'draftInterest';value:string}|{type:'onboardFriend'|'circleMember';id:PersonId}|{type:'finishOnboard';skip?:boolean}|{type:'mode';value:'solo'|'friends'}|{type:'hangCircle'|'editCircle';id:CircleId}|{type:'frequency';value:Frequency}|{type:'preset'|'step'|'walk';value:number}|{type:'calendarAdded';value:number}|{type:'price';value:Price}|{type:'mapView';value:'map'|'list'}|{type:'toggle';field:'notif'}|{type:'toast';message:string};
 const flip=<T,>(a:T[],v:T):T[]=>a.includes(v)?a.filter(x=>x!==v):[...a,v];
 function enter(s:State,screen:Screen,replace=false){if(!replace&&s.screen!==screen)s.hist.push(s.screen);s.screen=screen;s.sheet=null;s.toast='';if(screen!=='match')s.matching=false;}
@@ -187,18 +249,19 @@ function beginAvailability(s:State,from:'profile'|'outing'){
  enter(s,'availability');
 }
 function confirm(s:State,friend?:PersonId){
- const p=PLACES[s.place];
+ const p=placeById(s,s.place);
  const error=windowError(s,s.availability,parseInt(p.dur.replace(/\D/g,'')));
  const window=availabilityWindow(s.availability);
  if(error||!window){if(s.screen!=='availability')beginAvailability(s,'outing');s.availabilityError=error;return;}
- const {start,end}=window,amount=parseMoney(s.visitSpend)??COST[p.price];
- const plan:Plan={p:s.place,when:windowLabel(start,end),cal:false,startAt:start.toISOString(),endAt:end.toISOString(),placeName:p.name,description:p.tag,amount,...(friend?{w:friend}:{})};
+ const {start,end}=window,amount=parseMoney(s.visitSpend)??(p.price===null?undefined:COST[p.price]);
+ const plan:Plan={p:s.place,when:windowLabel(start,end),cal:false,startAt:start.toISOString(),endAt:end.toISOString(),placeName:p.name,description:p.tag,location:p.address||`${p.coordinates.latitude}, ${p.coordinates.longitude}`,category:p.cat,amount,...(friend?{w:friend}:{})};
  s.plans.unshift(plan);
  s.lastVisit=p.name+' · '+plan.when;
  enter(s,friend?'meetup':'confirmed',s.screen==='availability');
 }
 export function reduce(state:State,a:Action):State {
- const s:State=JSON.parse(JSON.stringify(state));
+ const {venues,nearbyIds,weather,...editable}=state;
+ const s:State={...JSON.parse(JSON.stringify(editable)),venues,nearbyIds,weather};
  switch(a.type){
  case 'input':s[a.field]=a.value;if(a.field==='email'||a.field==='pw')s.loginErr='';if(a.field==='resetEmail')s.resetError=false;if(a.field==='customText'){s.draft=parseMoney(a.value);s.budErr=false;}if(a.field==='visitSpend')s.availabilityError='';break;
  case 'go':enter(s,a.screen);break;
@@ -219,7 +282,7 @@ export function reduce(state:State,a:Action):State {
  case 'interest':s.interests=flip(s.interests,a.value);s.intErr=false;break;
  case 'draftInterest':s.intDraft=flip(s.intDraft,a.value);s.intErr=false;break;
  case 'toFriends':if(!s.interests.length){s.intErr=true;break;}s.intErr=false;s.addMode=false;enter(s,'onFriends');break;
- case 'onboardFriend':s.onboardFriends=flip(s.onboardFriends,a.id);break;
+ case 'onboardFriend':if(s.importedContacts[a.id]&&!s.friends.includes(a.id))s.onboardFriends=flip(s.onboardFriends,a.id);break;
  case 'selectPhoneContact':{
   if(s.screen!=='onFriends')break;
   const name=a.contact.name.trim();
@@ -231,9 +294,6 @@ export function reduce(state:State,a:Action):State {
   s.friendQ='';
   break;
  }
- case 'requestContactSync':s.contactPromptOpen = true;break;
- case 'allowContactSync':s.contactPromptOpen = false;s.contactsSynced = true;notify(s, 'Four sample friends available.');break;
- case 'cancelContactSync':s.contactPromptOpen = false;break;
  case 'finishOnboard':{const wasAdd=s.addMode;
   const count=s.onboardFriends.length;
   if(!a.skip)s.friends=[...new Set([...s.friends,...s.onboardFriends])];
@@ -259,7 +319,7 @@ export function reduce(state:State,a:Action):State {
  case 'availabilityMinutes':s.availabilityDraft.minutes=a.value;s.availabilityError='';break;
  case 'saveAvailability':{
   const profile=s.availabilityFrom==='profile';
-  s.availabilityError=windowError(s,s.availabilityDraft,profile?30:parseInt(PLACES[s.place].dur.replace(/\D/g,'')));
+  s.availabilityError=windowError(s,s.availabilityDraft,profile?30:parseInt(placeById(s,s.place).dur.replace(/\D/g,'')));
   if(!profile&&s.visitSpend.trim()&&parseMoney(s.visitSpend)===null)s.availabilityError||='Enter a planned amount of $0 or more.';
   if(s.availabilityError)break;
   s.availability={...s.availabilityDraft};
@@ -270,9 +330,9 @@ export function reduce(state:State,a:Action):State {
  }
  case 'maxPrice':s.filter.maxPrice=a.value>=50?undefined:a.value;s.filter.price=[];break;
  case 'hangCircle':s.hangCircles=flip(s.hangCircles,a.id);break;
- case 'findMatch':if(s.screen!=='hangCircles'||!s.hangCircles.length)break;s.matchWith=null;s.matching=true;enter(s,'match');break;
- case 'finishMatch':if(s.screen!=='match'||!s.matching)break;s.matching=false;s.matchWith=s.hangCircles.flatMap(id=>circle(s,id).members).find(k=>WANTS[k]?.includes(s.place))||null;if(!s.matchWith)enter(s,'noMatch',true);break;
- case 'goSolo':if(s.screen==='noMatch'||s.screen==='hangout')confirm(s);break;
+ case 'findMatch':if(s.screen==='hangCircles')notify(s,'Friend matching is currently unavailable.');break;
+ case 'finishMatch':break;
+ case 'goSolo':if(s.screen==='noMatch'||s.screen==='hangout'||s.screen==='hangCircles')confirm(s);break;
  case 'otherCircle':enter(s,'hangCircles',true);break;
  case 'notifyMe':notify(s,'Demo preference saved · no real notifications are sent.');break;
  case 'confirmMeetup':if(s.screen==='match'&&!s.matching&&s.matchWith)confirm(s,s.matchWith);break;
@@ -288,7 +348,7 @@ export function reduce(state:State,a:Action):State {
  case 'circles':root(s,'circles');break;
  case 'friendsTab':root(s,'friends');break;
  case 'editCircle':s.editCircle=a.id;s.circleDraft=[...circle(s,a.id).members];s.circleQ='';enter(s,'editCircle');break;
- case 'circleMember':s.circleDraft=flip(s.circleDraft,a.id);break;
+ case 'circleMember':if(s.friends.includes(a.id))s.circleDraft=flip(s.circleDraft,a.id);break;
  case 'saveCircle':s.circles=previewCircles(s);s.circleDraft=[];s.circleQ='';enter(s,'circlesDone',true);break;
  case 'removeFriend':
   s.friends=s.friends.filter(k=>k!==a.id);
@@ -299,7 +359,7 @@ export function reduce(state:State,a:Action):State {
   break;
  case 'mapView':s.mapView=a.value;break;
  case 'toggle':s.notif=!s.notif;notify(s,'Prototype nudge preference updated.');break;
- case 'logout':return fresh();
+ case 'logout':return {...fresh(),venues,nearbyIds,weather};
  case 'toast':notify(s,a.message);break;
  case 'clearToast':s.toast='';break;
  }

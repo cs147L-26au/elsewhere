@@ -130,7 +130,7 @@ Keep passwords, signing files, and server-side keys out of the repository.
 
 ## Availability and budgets
 
-Open **Profile → Calendar → My availability → Edit** to enter a date, start time, and duration. The outing flow also lets you set a time and optionally enter planned spending before you confirm. The Calendar section shows plans saved for the current demo session.
+Open **Profile → Calendar → My availability → Edit** to enter a date, start time, and duration. The outing flow also lets you set a time and optionally enter planned spending before you confirm. Availability and confirmed plans are saved on the device when local storage is available.
 
 In the same Calendar section, **Connect Google Calendar** optionally checks the primary calendar for a free hour today. Once connected, use **Add to Google Calendar** on a confirmed outing. Manual date and time entry works whether or not you connect.
 
@@ -138,9 +138,17 @@ The iOS build uses the public OAuth client ID in `app.json` for the Google Cloud
 
 In **Budget**, the per-category sliders set what you’re comfortable spending, and those preferences affect recommendations. Choose Daily, Weekly, or Monthly and tap **Edit Budget** to set a separate dollar limit. The slider goes down to $0, and **Enter an exact amount** supports cents.
 
-To prioritize close friends, open an outing, tap **Plan a Visit**, choose **See who's interested**, and select **Close Friends** before tapping **Find a match**. Friend matching uses sample data.
+Use **Circles → My Friends → Add friends** to add a name, then assign the person to a circle. On devices with the native contacts module, **Choose a phone contact** opens the system picker. Older builds can use name entry. The local profile keeps only selected names and their device-local IDs. Live matching requires a configured Supabase project.
 
-On iOS and Android, **Choose a phone contact** opens the system picker during onboarding or under **Circles → My Friends → Add friends**. Confirm the selection to add the contact to this session and assign them to a circle. The app keeps the selected name and local contact ID in memory. Imported contacts do not participate in sample matches. Rebuild the development client after installing the Expo Contacts dependency.
+## Live recommendations
+
+**Discover** loads nearby cafés, restaurants, parks, museums and activities from the OpenStreetMap Overpass API. It uses Stanford by default. On the website, **Use my location** requests browser permission and sends rounded coordinates. Location access in the existing iOS development build defaults to Stanford because it has no location permission module.
+
+The app caches venue results for six hours and reuses saved results during outages. If no cache is available, it shows the bundled Stanford venues. Walking times are estimates. Addresses, opening hours and wheelchair accessibility appear when the source includes them. Places without a listed price stay visible with no price limit set.
+
+**Home** and **Discover** use current conditions and the next hour's forecast from Open-Meteo. Rain moves indoor options up, and suitable outdoor conditions move parks and gardens up. Budget preferences and explicit filters still apply. Without fresh weather data, recommendations use interests and distance.
+
+These requests use JavaScript fetch and the existing Expo filesystem for the local profile and cache. No new native location dependency is required for Stanford recommendations.
 
 ## Reference
 

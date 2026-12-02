@@ -9,6 +9,7 @@ import * as WebBrowser from 'expo-web-browser';
 import * as Google from 'expo-auth-session/providers/google';
 import Constants from 'expo-constants';
 import ElsewhereApp from '../elsewhere/ElsewhereApp';
+import {deviceStorage} from '../elsewhere/deviceStorage';
 import {C} from '../elsewhere/theme';
 import {pickPhoneContact} from '../elsewhere/contacts';
 import {revokeGoogleToken} from '../elsewhere/googleCalendar';
@@ -54,6 +55,7 @@ function Screen(){
 
  return (
   <ElsewhereApp
+   storage={deviceStorage}
    onPickPhoneContact={Platform.OS==='ios'||Platform.OS==='android'?pickPhoneContact:undefined}
    topInset={insets.top}
    bottomInset={insets.bottom}

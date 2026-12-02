@@ -1,11 +1,11 @@
-import {PLACES,type Plan} from './model';
+import {planLocation,type Plan} from './model';
 
 function calendarTime(date:string){
  return new Date(date).toISOString().replace(/[-:]/g,'').replace(/\.\d{3}Z$/,'Z');
 }
 
 export function googleCalendarUrl(plan:Plan){
- const {address}=PLACES[plan.p];
+ const address=planLocation(plan);
  const params=new URLSearchParams({
   action:'TEMPLATE',
   text:plan.placeName,
@@ -33,7 +33,7 @@ export function calendarFile(plan:Plan,now=new Date()){
   `DTEND:${calendarTime(plan.endAt)}`,
   `SUMMARY:${calendarText(plan.placeName)}`,
   `DESCRIPTION:${calendarText(plan.description)}`,
-  `LOCATION:${calendarText(PLACES[plan.p].address)}`,
+  `LOCATION:${calendarText(planLocation(plan))}`,
   'END:VEVENT',
   'END:VCALENDAR',
   '',
