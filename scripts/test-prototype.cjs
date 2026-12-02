@@ -53,6 +53,21 @@ test('interest editing uses a draft and supports cancel',()=>{let s=steps(M.fres
 test('cannot save an empty interest selection',()=>{let s=steps(M.fresh(),{type:'interest',value:'Art'},{type:'editInterests'},{type:'draftInterest',value:'Art'},{type:'saveInterests'});assert.equal(s.intErr,true);assert.deepEqual(s.interests,['Art']);});
 test('recommendations use the original interest tags',()=>{let s=steps(M.fresh(),{type:'interest',value:'Food'});assert.equal(M.ranked(s)[0],'matcha');assert.equal(M.reason(s,'matcha'),'Because you like Food');assert.deepEqual(new Set(M.ranked(s)),new Set(M.PLACE_IDS));});
 test('search, price and walking filters compose and reset',()=>{let s=steps(M.fresh(),{type:'price',value:'Free'});assert.deepEqual(new Set(M.visiblePlaces(s)),new Set(['gallery','golf','cattown']));s=M.reduce(s,{type:'walk',value:10});assert.deepEqual(M.visiblePlaces(s),[]);s=steps(s,{type:'clearFilters'},{type:'input',field:'mapQ',value:'book'});assert.deepEqual(M.visiblePlaces(s),['bookstore']);s=M.reduce(s,{type:'clearFilters'});assert.equal(M.visiblePlaces(s).length,5);});
+test('accessibility filter includes only places marked accessible and resets with other filters',()=>{
+ let s=M.fresh();
+ assert.equal(s.filter.accessibleOnly,false);
+ s.nearbyIds=['osm:accessible','osm:limited'];
+ const place=(name,access)=>({name,mins:5,price:'Free',tag:'Cafe',cat:'food',dur:'About 30 min',address:'',coordinates:{latitude:0,longitude:0},access});
+ s.venues={'osm:accessible':place('Accessible cafe','yes'),'osm:limited':place('Limited-access cafe','limited')};
+ s=steps(s,{type:'accessibility',value:true});
+ assert.deepEqual(new Set(M.visiblePlaces(s,true)),new Set(['bookstore','osm:accessible']));
+ s=M.reduce(s,{type:'maxPrice',value:0});
+ assert.deepEqual(M.visiblePlaces(s,true),['osm:accessible']);
+ s=steps(s,{type:'input',field:'mapQ',value:'accessible'},{type:'clearFilters'});
+ assert.equal(s.filter.accessibleOnly,false);
+ assert.equal(s.filter.maxPrice,undefined);
+ assert.equal(s.mapQ,'');
+});
 test('calendar exports carry the confirmed slot and actual venue address',()=>{
  const {googleCalendarUrl,calendarFile}=readModule('calendarExport');
  const plan={...solo().plans[0],startAt:'2026-12-02T18:30:00.000Z',endAt:'2026-12-02T19:30:00.000Z',description:'Coffee, tea; or\na snack'};

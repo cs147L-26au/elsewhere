@@ -8,7 +8,7 @@ import {DetailMap,VisitMap} from './maps';
 import {STANFORD,localWeather,nearbyVenues,type Coordinates,type LocalStorage} from './nearby';
 import {localProfile,parseLocalProfile,type LocalProfile} from './storage';
 import {googleCalendarUrl} from './calendarExport';
-import {COST,PLACE_IDS,FREQ,FREQUENCIES,INTERESTS,placeById,activeTab,availabilityLabel,budgetCalc,circle,circleOf,displayName,fresh,money,person,previewCircles,ranked,reason,reduce,visiblePlaces,visitStats,why,type Action,type SimpleAction,type Frequency,type Plan,type PhoneContact,type Place,type PersonId,type PlaceId,type Screen,type State,type Tab} from './model';
+import {COST,PLACE_IDS,FREQ,FREQUENCIES,INTERESTS,placeById,isPlaceAccessible,activeTab,availabilityLabel,budgetCalc,circle,circleOf,displayName,fresh,money,person,previewCircles,ranked,reason,reduce,visiblePlaces,visitStats,why,type Action,type SimpleAction,type Frequency,type Plan,type PhoneContact,type Place,type PersonId,type PlaceId,type Screen,type State,type Tab} from './model';
 
 import {addEventToGoogleCalendar,formatFreeSlot,getTodayFreeSlot,GoogleCalendarError} from './googleCalendar';
 
@@ -324,7 +324,7 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,Elsewhe
   return id==='bookstore'?'Accessible entrance paths':access==='yes'?'Wheelchair accessible':
    access==='limited'?'Limited wheelchair access':access==='no'?'Listed as wheelchair inaccessible':'Wheelchair access unknown';
  };
- isAccessible=(id:PlaceId)=>id==='bookstore'||placeById(this.state,id).access==='yes';
+ isAccessible=(id:PlaceId)=>isPlaceAccessible(this.state,id);
  /** Small gray wheelchair icon, shown only for accessible places. No text. */
  accessLabel=(id:PlaceId,size=12)=>this.isAccessible(id)?<Icon name="accessibility" size={size} color={C.mute}/>:null;
  placeCardLabel=(id:PlaceId)=>`View ${placeById(this.state,id).name}. ${this.accessText(id)}`;
@@ -407,7 +407,7 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,Elsewhe
   <Row style={{justifyContent:'space-between'}}><H2>Quick picks for you</H2><Link onPress={this.action('editInterests')}>Edit interests</Link></Row>
   <Col gap={10}>{ranked(s,s.personalLocation?undefined:PLACE_IDS).slice(0,3).map(k=>{const p=placeById(s,k);return <Card key={k} onPress={()=>this.openPlace(k)} label={this.placeCardLabel(k)}><Row>{this.venueImage(p,76,78)}<Col gap={6} style={{flex:1}}><T serif size={20} line={26}>{p.name}</T><Row gap={6} style={{flexWrap:'wrap'}}><T size={12} line={17} color={C.mute}>~{p.mins} min walk · {this.priceLabel(k)}{this.isAccessible(k)?' ·':''}</T>{this.accessLabel(k)}</Row><T size={11} line={14} weight="bold" color={C.plum}>{reason(s,k)}</T></Col></Row></Card>})}</Col>
  </>;}
- renderDiscover(){const s=this.state,vis=visiblePlaces(s,!s.personalLocation),nf=Number(s.filter.maxPrice!==undefined)+(s.filter.walk<15?1:0),{c}=visitStats(s),gk=vis.find(k=>!c[k])||vis[0],g=gk?placeById(s,gk):null;return <>
+ renderDiscover(){const s=this.state,vis=visiblePlaces(s,!s.personalLocation),nf=Number(s.filter.maxPrice!==undefined)+Number(s.filter.walk<15)+Number(s.filter.accessibleOnly),{c}=visitStats(s),gk=vis.find(k=>!c[k])||vis[0],g=gk?placeById(s,gk):null;return <>
   <Brand/>
   <Heading title="Discover" sub="Browse places nearby. Tap one to see details."/>
   <Row style={{justifyContent:'space-between'}}><T size={12} color={C.mute}>{s.personalLocation?'Near you':'Near Stanford'}</T>
@@ -615,7 +615,24 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,Elsewhe
   <Col gap={10}><H2>Settings</H2><Card style={{paddingVertical:4,paddingHorizontal:12}}><Row style={srow}><T size={14} line={19} weight="bold" style={{flex:1}}>Free-time nudges</T><Toggle on={s.notif} label="Free-time nudges" onPress={()=>this.send({type:'toggle',field:'notif'})}/></Row><Row style={{...srow,borderTopWidth:1,borderTopColor:C.blush}}><Tap onPress={()=>this.send({type:'tab',screen:'budget'})} style={{flex:1}}><T size={14} line={19} weight="bold">Spending budget</T></Tap><T size={13} line={18} color={C.mute}>Set by category</T></Row></Card><Button ghost icon="log-out" onPress={this.action('logout')}>Return to welcome</Button></Col>
  </>;}
  renderSheet(){const s=this.state;if(!s.sheet)return null;return <View accessibilityViewIsModal style={{position:'absolute',top:0,left:0,right:0,bottom:0,justifyContent:'flex-end',zIndex:15}}><Pressable onPress={this.action('closeSheet')} accessibilityRole="button" accessibilityLabel="Close dialog" style={{position:'absolute',top:0,left:0,right:0,bottom:0,backgroundColor:'rgba(41,37,36,.35)'}}/><Col gap={14} style={{backgroundColor:C.bg,borderTopLeftRadius:24,borderTopRightRadius:24,padding:20,paddingBottom:20+(this.props.bottomInset??0)}}>
-  {s.sheet==='filters'?<><Row style={{justifyContent:'space-between'}}><H2>Filters</H2><Round icon="x" iconSize={16} label="Close filters" onPress={this.action('closeSheet')}/></Row><Row style={{justifyContent:'space-between'}}><T weight="bold">Estimated price per person</T><T>{s.filter.maxPrice===undefined?'Any price':s.filter.maxPrice===0?'Free only':`Up to ${money(s.filter.maxPrice)}`}</T></Row><DollarSlider max={50} anyAtMax value={s.filter.maxPrice??50} label="Maximum price per person" onChange={value=>this.send({type:'maxPrice',value})}/><T size={12} line={17} weight="bold" color={C.mute}>Walking time</T><Segments items={[{value:6,label:'6 min'},{value:10,label:'10 min'},{value:15,label:'Any'}]} value={s.filter.walk} onChange={value=>this.send({type:'walk',value})}/><Row gap={10}><Button ghost style={{flex:1,width:undefined}} onPress={this.action('clearFilters')}>Clear</Button><Button style={{flex:2,width:undefined}} onPress={this.action('closeSheet')}>Show {visiblePlaces(s).length} places</Button></Row></>:<><H2>Reset your password</H2><T color={C.mute}>We'll email a reset link to the address below.</T><Field icon="mail" value={s.resetEmail} onChangeText={this.input('resetEmail')} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} placeholder="you@example.com" accessibilityLabel="Reset email"/>{s.resetError?<ErrorMessage>Enter a valid email address.</ErrorMessage>:null}<Button onPress={this.action('sendReset')}>Send reset link</Button></>}
+  {s.sheet==='filters'?<>
+   <Row style={{justifyContent:'space-between'}}><H2>Filters</H2><Round icon="x" iconSize={16} label="Close filters" onPress={this.action('closeSheet')}/></Row>
+   <Row style={{justifyContent:'space-between'}}><T weight="bold">Estimated price per person</T><T>{s.filter.maxPrice===undefined?'Any price':s.filter.maxPrice===0?'Free only':`Up to ${money(s.filter.maxPrice)}`}</T></Row>
+   <DollarSlider max={50} anyAtMax value={s.filter.maxPrice??50} label="Maximum price per person" onChange={value=>this.send({type:'maxPrice',value})}/>
+   <T size={12} line={17} weight="bold" color={C.mute}>Walking time</T>
+   <Segments items={[{value:6,label:'6 min'},{value:10,label:'10 min'},{value:15,label:'Any'}]} value={s.filter.walk} onChange={value=>this.send({type:'walk',value})}/>
+   <Col gap={8}>
+    <T size={12} line={17} weight="bold" color={C.mute}>Accessibility</T>
+    <Row style={{justifyContent:'space-between',alignItems:'center'}}>
+     <Col gap={2} style={{flex:1,paddingRight:12}}>
+      <T weight="bold">Wheelchair accessible</T>
+      <T size={12} line={17} color={C.mute}>Only show places marked as accessible.</T>
+     </Col>
+     <Toggle on={s.filter.accessibleOnly} label="Only show wheelchair-accessible places" onPress={()=>this.send({type:'accessibility',value:!s.filter.accessibleOnly})}/>
+    </Row>
+   </Col>
+   <Row gap={10}><Button ghost style={{flex:1,width:undefined}} onPress={this.action('clearFilters')}>Clear</Button><Button style={{flex:2,width:undefined}} onPress={this.action('closeSheet')}>Show {visiblePlaces(s).length} places</Button></Row>
+  </>:<><H2>Reset your password</H2><T color={C.mute}>We'll email a reset link to the address below.</T><Field icon="mail" value={s.resetEmail} onChangeText={this.input('resetEmail')} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} placeholder="you@example.com" accessibilityLabel="Reset email"/>{s.resetError?<ErrorMessage>Enter a valid email address.</ErrorMessage>:null}<Button onPress={this.action('sendReset')}>Send reset link</Button></>}
  </Col></View>;}
  renderScreen(){switch(this.state.screen){case 'login':return this.renderLogin();case 'interests':return this.renderInterests();case 'editInterests':return this.renderInterests(true);case 'onFriends':return this.renderOnFriends();case 'home':return this.renderHome();case 'discover':return this.renderDiscover();case 'explore':return this.renderExplore();case 'hangout':return this.renderHangout();case 'availability':return this.renderAvailability();case 'hangCircles':return this.renderHangCircles();case 'match':return this.renderMatch();case 'noMatch':return this.renderNoMatch();case 'meetup':return this.renderMeetup();case 'confirmed':return this.renderConfirmed();case 'budget':return this.renderBudget();case 'editBudget':return this.renderEditBudget();case 'budgetDone':return this.renderBudgetOverview(true);case 'friends':return this.renderFriends();case 'circles':return this.renderCircles();case 'editCircle':return this.renderEditCircle();case 'circlesDone':return this.renderCirclesDone();case 'profile':return this.renderProfile();}}
  render(){const s=this.state,opt=BODY[s.screen]||{top:12,gap:16},tab=activeTab(s),bottom=this.props.bottomInset??0,checking=s.screen==='match'&&s.matching;return <View testID="elsewhere-app" style={{flex:1,backgroundColor:C.bg,paddingTop:this.props.topInset??0}}>

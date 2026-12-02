@@ -71,7 +71,7 @@ export interface State {
  venues:Partial<Record<PlaceId,Place>>; nearbyIds:PlaceId[]|null; weather:Weather|null;
  screen:Screen;hist:Screen[]; email:string;pw:string;showPw:boolean;loginErr:string;
  interests:string[];intErr:boolean;onboardFriends:PersonId[];friendQ:string;addMode:boolean;
- importedContacts:Partial<Record<PersonId,string>>;friends:PersonId[];circles:Circle[];place:PlaceId;mapQ:string;filter:{price:Price[];walk:number;maxPrice?:number};
+ importedContacts:Partial<Record<PersonId,string>>;friends:PersonId[];circles:Circle[];place:PlaceId;mapQ:string;filter:{price:Price[];walk:number;maxPrice?:number;accessibleOnly:boolean};
  availability:Availability;availabilityDraft:Availability;availabilityFrom:'profile'|'outing';availabilityError:string;visitSpend:string;
  sheet:null|'filters'|'forgot';resetEmail:string;resetError:boolean;
  mode:'friends'|'solo';hangCircles:CircleId[];matchWith:PersonId|null;matching:boolean;
@@ -90,7 +90,7 @@ venues:{},nearbyIds:null,weather:null,
  importedContacts:{},
  friends:[],
  circles:[{id:'close',name:'Close Friends',members:[],bg:'#ede0e8'},{id:'friends',name:'Friends',members:[],bg:'#f2ecdf'},{id:'acq',name:'Acquaintances',members:[],bg:'#e7eddf'}],
- place:'golf',mapQ:'',filter:{price:[],walk:15},sheet:null,resetEmail:'',resetError:false,
+ place:'golf',mapQ:'',filter:{price:[],walk:15,accessibleOnly:false},sheet:null,resetEmail:'',resetError:false,
  availability:defaultAvailability(),availabilityDraft:defaultAvailability(),availabilityFrom:'outing',availabilityError:'',visitSpend:'',
  mode:'friends',hangCircles:['close'],matchWith:null,matching:false,
  budget:{freq:'weekly',amt:{daily:10,weekly:50,monthly:200},spent:{daily:{food:5,act:0,other:0},weekly:{food:15,act:5,other:5},monthly:{food:60,act:25,other:15}}},
@@ -119,6 +119,9 @@ export function placeById(s:State,id:PlaceId):Place {
   return {...place,photo:meyerGreenPhoto};
  }
  return place;
+}
+export function isPlaceAccessible(s:State,id:PlaceId){
+ return id==='bookstore'||placeById(s,id).access==='yes';
 }
 function tagsFor(s:State,id:PlaceId){
  return placeById(s,id).interests??TAGS[id as StanfordPlaceId]??[];
@@ -199,9 +202,10 @@ export function visiblePlaces(s:State,includeStanfordPhotos=false){
    &&(!filter.price.length||(price!==null&&filter.price.includes(price)))
    &&(filter.maxPrice===undefined||(price!==null&&COST[price]<=filter.maxPrice))
    &&(filter.walk>=15||place.mins<=filter.walk)
+   &&(!filter.accessibleOnly||isPlaceAccessible(s,id))
    &&placeBudgetMatch(s,id)!==false;
  });
- if(includeStanfordPhotos&&!query&&!filter.price.length&&filter.maxPrice===undefined&&filter.walk>=15){
+ if(includeStanfordPhotos&&!query&&!filter.price.length&&filter.maxPrice===undefined&&filter.walk>=15&&!filter.accessibleOnly){
   places.sort((a,b)=>Number(!!placeById(s,b).photo)-Number(!!placeById(s,a).photo));
  }
  return places;
@@ -209,7 +213,7 @@ export function visiblePlaces(s:State,includeStanfordPhotos=false){
 export function activeTab(s:State):Tab|undefined {if(s.screen==='explore'){const prev=s.hist[s.hist.length-1];if(prev&&TAB_OF[prev])return TAB_OF[prev];}return TAB_OF[s.screen];}
 export type InputField='email'|'pw'|'friendQ'|'mapQ'|'circleQ'|'resetEmail'|'customText'|'visitSpend';
 export type SimpleAction = 'back'|'home'|'togglePw'|'login'|'signup'|'forgot'|'sendReset'|'toFriends'|'toMap'|'editInterests'|'saveInterests'|'friendsAdd'|'filters'|'closeSheet'|'clearFilters'|'plan'|'hangContinue'|'findMatch'|'finishMatch'|'goSolo'|'otherCircle'|'notifyMe'|'confirmMeetup'|'budget'|'editBudget'|'custom'|'saveBudget'|'circles'|'friendsTab'|'saveCircle'|'logout'|'clearToast'|'editAvailability'|'saveAvailability';
-export type Action = {type:SimpleAction}|{type:'selectPhoneContact';contact:PhoneContact}|{type:'availabilityInput';field:'date'|'time';value:string}|{type:'availabilityMinutes'|'maxPrice';value:number}|{type:'removeFriend';id:PersonId}|{type:'budgetTier';category:BudgetInterest;value:BudgetTier}|{type:'input';field:InputField;value:string}|{type:'go';screen:Screen}|{type:'tab';screen:Tab}|{type:'place';id:PlaceId}|{type:'interest'|'draftInterest';value:string}|{type:'onboardFriend'|'circleMember';id:PersonId}|{type:'finishOnboard';skip?:boolean}|{type:'mode';value:'solo'|'friends'}|{type:'hangCircle'|'editCircle';id:CircleId}|{type:'frequency';value:Frequency}|{type:'preset'|'step'|'walk';value:number}|{type:'calendarAdded';value:number}|{type:'price';value:Price}|{type:'mapView';value:'map'|'list'}|{type:'toggle';field:'notif'}|{type:'toast';message:string};
+export type Action = {type:SimpleAction}|{type:'selectPhoneContact';contact:PhoneContact}|{type:'availabilityInput';field:'date'|'time';value:string}|{type:'availabilityMinutes'|'maxPrice';value:number}|{type:'removeFriend';id:PersonId}|{type:'budgetTier';category:BudgetInterest;value:BudgetTier}|{type:'input';field:InputField;value:string}|{type:'go';screen:Screen}|{type:'tab';screen:Tab}|{type:'place';id:PlaceId}|{type:'interest'|'draftInterest';value:string}|{type:'onboardFriend'|'circleMember';id:PersonId}|{type:'finishOnboard';skip?:boolean}|{type:'mode';value:'solo'|'friends'}|{type:'hangCircle'|'editCircle';id:CircleId}|{type:'frequency';value:Frequency}|{type:'preset'|'step'|'walk';value:number}|{type:'calendarAdded';value:number}|{type:'price';value:Price}|{type:'accessibility';value:boolean}|{type:'mapView';value:'map'|'list'}|{type:'toggle';field:'notif'}|{type:'toast';message:string};
 const flip=<T,>(a:T[],v:T):T[]=>a.includes(v)?a.filter(x=>x!==v):[...a,v];
 function enter(s:State,screen:Screen,replace=false){if(!replace&&s.screen!==screen)s.hist.push(s.screen);s.screen=screen;s.sheet=null;s.toast='';if(screen!=='match')s.matching=false;}
 function root(s:State,screen:Screen){s.hist=[];enter(s,screen,true);}
@@ -323,7 +327,7 @@ export function reduce(state:State,a:Action):State {
  case 'friendsAdd':discardUnaddedContacts(s);s.onboardFriends=[];s.friendQ='';s.addMode=true;enter(s,'onFriends');break;
  case 'filters':s.sheet='filters';break;
  case 'closeSheet':s.sheet=null;break;
- case 'clearFilters':s.filter={price:[],walk:15};s.mapQ='';break;
+ case 'clearFilters':s.filter={price:[],walk:15,accessibleOnly:false};s.mapQ='';break;
  case 'price':s.filter.price=flip(s.filter.price,a.value);break;
  case 'walk':s.filter.walk=a.value;break;
  case 'plan':s.mode='friends';s.hangCircles=['close'];s.visitSpend='';enter(s,'hangout');break;
@@ -344,6 +348,7 @@ export function reduce(state:State,a:Action):State {
   break;
  }
  case 'maxPrice':s.filter.maxPrice=a.value>=50?undefined:a.value;s.filter.price=[];break;
+ case 'accessibility':s.filter.accessibleOnly=a.value;break;
  case 'hangCircle':s.hangCircles=flip(s.hangCircles,a.id);break;
  case 'findMatch':if(s.screen==='hangCircles')notify(s,'Friend matching is currently unavailable.');break;
  case 'finishMatch':break;
