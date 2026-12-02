@@ -85,6 +85,11 @@ export function DollarSlider(props:SliderProps&{max:number;anyAtMax?:boolean}){
  return <RangeSlider {...rest} min={0} max={max} valueText={anyAtMax&&props.value===max?'Any price':`$${props.value}`}
   captions={[{value:0,label:'$0'},{value:max,label:anyAtMax?'Any':`$${max}`}]}/>;
 }
+export function WalkingSlider(props:SliderProps){
+ return <RangeSlider {...props} min={1} max={60}
+  valueText={`Up to ${props.value} minutes`}
+  captions={[{value:1,label:'1 min'},{value:60,label:'60 min'}]}/>;
+}
 function RangeSlider({value,onChange,label,min,max,valueText,captions}:SliderProps&{
  min:number;max:number;valueText:string;captions:readonly {value:number;label:string}[];
 }){

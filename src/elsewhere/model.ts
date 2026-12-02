@@ -90,7 +90,7 @@ venues:{},nearbyIds:null,weather:null,
  importedContacts:{},
  friends:[],
  circles:[{id:'close',name:'Close Friends',members:[],bg:'#ede0e8'},{id:'friends',name:'Friends',members:[],bg:'#f2ecdf'},{id:'acq',name:'Acquaintances',members:[],bg:'#e7eddf'}],
- place:'golf',mapQ:'',filter:{price:[],walk:15,accessibleOnly:false},sheet:null,resetEmail:'',resetError:false,
+ place:'golf',mapQ:'',filter:{price:[],walk:60,accessibleOnly:false},sheet:null,resetEmail:'',resetError:false,
  availability:defaultAvailability(),availabilityDraft:defaultAvailability(),availabilityFrom:'outing',availabilityError:'',visitSpend:'',
  mode:'friends',hangCircles:['close'],matchWith:null,matching:false,
  budget:{freq:'weekly',amt:{daily:10,weekly:50,monthly:200},spent:{daily:{food:5,act:0,other:0},weekly:{food:15,act:5,other:5},monthly:{food:60,act:25,other:15}}},
@@ -201,11 +201,11 @@ export function visiblePlaces(s:State,includeStanfordPhotos=false){
   return (!query||[place.name,place.address,place.tag].some(value=>value.toLowerCase().includes(query)))
    &&(!filter.price.length||(price!==null&&filter.price.includes(price)))
    &&(filter.maxPrice===undefined||(price!==null&&COST[price]<=filter.maxPrice))
-   &&(filter.walk>=15||place.mins<=filter.walk)
+   &&place.mins<=filter.walk
    &&(!filter.accessibleOnly||isPlaceAccessible(s,id))
    &&placeBudgetMatch(s,id)!==false;
  });
- if(includeStanfordPhotos&&!query&&!filter.price.length&&filter.maxPrice===undefined&&filter.walk>=15&&!filter.accessibleOnly){
+ if(includeStanfordPhotos&&!query&&!filter.price.length&&filter.maxPrice===undefined&&filter.walk===60&&!filter.accessibleOnly){
   places.sort((a,b)=>Number(!!placeById(s,b).photo)-Number(!!placeById(s,a).photo));
  }
  return places;
@@ -327,7 +327,7 @@ export function reduce(state:State,a:Action):State {
  case 'friendsAdd':discardUnaddedContacts(s);s.onboardFriends=[];s.friendQ='';s.addMode=true;enter(s,'onFriends');break;
  case 'filters':s.sheet='filters';break;
  case 'closeSheet':s.sheet=null;break;
- case 'clearFilters':s.filter={price:[],walk:15,accessibleOnly:false};s.mapQ='';break;
+ case 'clearFilters':s.filter={price:[],walk:60,accessibleOnly:false};s.mapQ='';break;
  case 'price':s.filter.price=flip(s.filter.price,a.value);break;
  case 'walk':s.filter.walk=a.value;break;
  case 'plan':s.mode='friends';s.hangCircles=['close'];s.visitSpend='';enter(s,'hangout');break;

@@ -2,7 +2,7 @@ import React from 'react';
 import {AccessibilityInfo, Alert, BackHandler, Keyboard, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, Share, StatusBar, View, type NativeEventSubscription, type ViewStyle} from 'react-native';
 import {C} from './theme';
 import {Icon,type IconName} from './icons';
-import {Avatar,AvatarStack,Badge,Brand,BubbleIcon,Button,Card,Check,Chip,Col,ErrorMessage,Field,H2,Heading,Link,Picture,Ring,Round,Row,Segments,T,Tap,Toggle,TierSlider,DollarSlider} from './ui';
+import {Avatar,AvatarStack,Badge,Brand,BubbleIcon,Button,Card,Check,Chip,Col,ErrorMessage,Field,H2,Heading,Link,Picture,Ring,Round,Row,Segments,T,Tap,Toggle,TierSlider,DollarSlider,WalkingSlider} from './ui';
 import {PRICE_DESCRIPTIONS,PRICE_LABELS,type BudgetInterest,type BudgetTier} from './pricing';
 import {DetailMap,VisitMap} from './maps';
 import {STANFORD,localWeather,nearbyVenues,type Coordinates,type LocalStorage} from './nearby';
@@ -407,7 +407,7 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,Elsewhe
   <Row style={{justifyContent:'space-between'}}><H2>Quick picks for you</H2><Link onPress={this.action('editInterests')}>Edit interests</Link></Row>
   <Col gap={10}>{ranked(s,s.personalLocation?undefined:PLACE_IDS).slice(0,3).map(k=>{const p=placeById(s,k);return <Card key={k} onPress={()=>this.openPlace(k)} label={this.placeCardLabel(k)}><Row>{this.venueImage(p,76,78)}<Col gap={6} style={{flex:1}}><T serif size={20} line={26}>{p.name}</T><Row gap={6} style={{flexWrap:'wrap'}}><T size={12} line={17} color={C.mute}>~{p.mins} min walk · {this.priceLabel(k)}{this.isAccessible(k)?' ·':''}</T>{this.accessLabel(k)}</Row><T size={11} line={14} weight="bold" color={C.plum}>{reason(s,k)}</T></Col></Row></Card>})}</Col>
  </>;}
- renderDiscover(){const s=this.state,vis=visiblePlaces(s,!s.personalLocation),nf=Number(s.filter.maxPrice!==undefined)+Number(s.filter.walk<15)+Number(s.filter.accessibleOnly),{c}=visitStats(s),gk=vis.find(k=>!c[k])||vis[0],g=gk?placeById(s,gk):null;return <>
+ renderDiscover(){const s=this.state,vis=visiblePlaces(s,!s.personalLocation),nf=Number(s.filter.maxPrice!==undefined)+Number(s.filter.walk<60)+Number(s.filter.accessibleOnly),{c}=visitStats(s),gk=vis.find(k=>!c[k])||vis[0],g=gk?placeById(s,gk):null;return <>
   <Brand/>
   <Heading title="Discover" sub="Browse places nearby. Tap one to see details."/>
   <Row style={{justifyContent:'space-between'}}><T size={12} color={C.mute}>{s.personalLocation?'Near you':'Near Stanford'}</T>
@@ -619,8 +619,8 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,Elsewhe
    <Row style={{justifyContent:'space-between'}}><H2>Filters</H2><Round icon="x" iconSize={16} label="Close filters" onPress={this.action('closeSheet')}/></Row>
    <Row style={{justifyContent:'space-between'}}><T weight="bold">Estimated price per person</T><T>{s.filter.maxPrice===undefined?'Any price':s.filter.maxPrice===0?'Free only':`Up to ${money(s.filter.maxPrice)}`}</T></Row>
    <DollarSlider max={50} anyAtMax value={s.filter.maxPrice??50} label="Maximum price per person" onChange={value=>this.send({type:'maxPrice',value})}/>
-   <T size={12} line={17} weight="bold" color={C.mute}>Walking time</T>
-   <Segments items={[{value:6,label:'6 min'},{value:10,label:'10 min'},{value:15,label:'Any'}]} value={s.filter.walk} onChange={value=>this.send({type:'walk',value})}/>
+   <Row style={{justifyContent:'space-between'}}><T weight="bold">Walking time</T><T>Up to {s.filter.walk} min</T></Row>
+   <WalkingSlider value={s.filter.walk} label="Maximum walking time in minutes" onChange={value=>this.send({type:'walk',value})}/>
    <Col gap={8}>
     <T size={12} line={17} weight="bold" color={C.mute}>Accessibility</T>
     <Row style={{justifyContent:'space-between',alignItems:'center'}}>

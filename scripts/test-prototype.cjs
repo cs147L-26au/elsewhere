@@ -52,7 +52,16 @@ test('adding an existing friend does not create duplicates',()=>{
 test('interest editing uses a draft and supports cancel',()=>{let s=steps(M.fresh(),{type:'interest',value:'Art'},{type:'tab',screen:'profile'},{type:'editInterests'},{type:'draftInterest',value:'Food'},{type:'back'});assert.deepEqual(s.interests,['Art']);s=steps(s,{type:'editInterests'},{type:'draftInterest',value:'Food'},{type:'saveInterests'});assert.deepEqual(s.interests,['Art','Food']);assert.equal(s.screen,'profile');});
 test('cannot save an empty interest selection',()=>{let s=steps(M.fresh(),{type:'interest',value:'Art'},{type:'editInterests'},{type:'draftInterest',value:'Art'},{type:'saveInterests'});assert.equal(s.intErr,true);assert.deepEqual(s.interests,['Art']);});
 test('recommendations use the original interest tags',()=>{let s=steps(M.fresh(),{type:'interest',value:'Food'});assert.equal(M.ranked(s)[0],'matcha');assert.equal(M.reason(s,'matcha'),'Because you like Food');assert.deepEqual(new Set(M.ranked(s)),new Set(M.PLACE_IDS));});
-test('search, price and walking filters compose and reset',()=>{let s=steps(M.fresh(),{type:'price',value:'Free'});assert.deepEqual(new Set(M.visiblePlaces(s)),new Set(['gallery','golf','cattown']));s=M.reduce(s,{type:'walk',value:10});assert.deepEqual(M.visiblePlaces(s),[]);s=steps(s,{type:'clearFilters'},{type:'input',field:'mapQ',value:'book'});assert.deepEqual(M.visiblePlaces(s),['bookstore']);s=M.reduce(s,{type:'clearFilters'});assert.equal(M.visiblePlaces(s).length,5);});
+test('search, price and walking filters compose and reset',()=>{let s=steps(M.fresh(),{type:'price',value:'Free'});assert.deepEqual(new Set(M.visiblePlaces(s)),new Set(['gallery','golf','cattown']));s=M.reduce(s,{type:'walk',value:10});assert.deepEqual(M.visiblePlaces(s),[]);s=steps(s,{type:'clearFilters'},{type:'input',field:'mapQ',value:'book'});assert.deepEqual(M.visiblePlaces(s),['bookstore']);s=M.reduce(s,{type:'clearFilters'});assert.equal(s.filter.walk,60);assert.equal(M.visiblePlaces(s).length,5);});
+test('walking filter caps results at 60 minutes and makes shorter limits meaningful',()=>{
+ let s=M.fresh();
+ s.nearbyIds=['osm:sixty','osm:over-sixty'];
+ const place=(name,mins)=>({name,mins,price:'Free',tag:'Park',cat:'act',dur:'About 30 min',address:'',coordinates:{latitude:0,longitude:0}});
+ s.venues={'osm:sixty':place('Sixty-minute park',60),'osm:over-sixty':place('Over-sixty-minute park',61)};
+ assert.deepEqual(M.visiblePlaces(s),['osm:sixty']);
+ s=M.reduce(s,{type:'walk',value:30});
+ assert.deepEqual(M.visiblePlaces(s),[]);
+});
 test('accessibility filter includes only places marked accessible and resets with other filters',()=>{
  let s=M.fresh();
  assert.equal(s.filter.accessibleOnly,false);
