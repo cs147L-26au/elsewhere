@@ -268,7 +268,7 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,Elsewhe
     locationStatus:stale?'Showing saved map results.':'',
    }));
   }).catch(()=>{
-   if(request===this.locationRequest)this.setState({nearbyIds:null,locationStatus:'Live map results unavailable. Showing Stanford picks.'});
+   if(request===this.locationRequest)this.setState({nearbyIds:null,locationStatus:''});
   });
   void localWeather(origin,this.props.storage).then(({value})=>{
    if(request===this.locationRequest)this.setState({weather:value});
