@@ -335,7 +335,7 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,Elsewhe
  };
  venueImage=(place:Place,height:number,width?:number,radius=12)=>place.photo
   ?<Picture id={place.photo.url} height={height} radius={radius} style={width?{width}:undefined} label={place.photo.alt}/>
-  :<View style={{height,width:width??'100%',borderRadius:radius,backgroundColor:C.sage2,alignItems:'center',justifyContent:'center'}}><Icon name={place.cat==='food'?'coffee':place.environment==='outdoor'?'trees':'map-pin'} size={Math.min(28,height/2)} color={C.plum}/></View>;
+  :width?<View style={{height,width,borderRadius:radius,backgroundColor:C.sage2,alignItems:'center',justifyContent:'center'}}><Icon name={place.cat==='food'?'coffee':place.environment==='outdoor'?'trees':'map-pin'} size={Math.min(28,height/2)} color={C.plum}/></View>:null;
  weatherLabel(){
   const weather=this.state.weather;
   return weather?<T size={12} line={18} color={C.mute}>{weather.temperature}°F · {weather.condition}</T>:null;

@@ -110,8 +110,15 @@ export const money=(n:number)=>'$'+(Math.round(n*100)/100).toString();
 export const circle=(s:State,id:CircleId)=>s.circles.find(c=>c.id===id)!;
 export const circleOf=(s:State,k:PersonId)=>s.circles.find(c=>c.members.includes(k))?.name||'No circle assigned';
 export const displayName=(s:State)=>{const n=s.email.split('@')[0].split(/[._\d+-]/)[0];return n?n[0].toUpperCase()+n.slice(1):'You'};
+const meyerGreenPhoto=photo('Stanford_outdoor_concert.jpg','c/ca','An outdoor concert at Meyer Green','Suiren2022','4.0');
 export function placeById(s:State,id:PlaceId):Place {
- return s.venues[id]??PLACES[id as StanfordPlaceId];
+ const place=s.venues[id]??PLACES[id as StanfordPlaceId];
+ if(!place?.photo&&place?.name.toLowerCase()==='meyer green'
+  &&Math.abs(place.coordinates.latitude-37.425614)<0.003
+  &&Math.abs(place.coordinates.longitude+122.167564)<0.003){
+  return {...place,photo:meyerGreenPhoto};
+ }
+ return place;
 }
 function tagsFor(s:State,id:PlaceId){
  return placeById(s,id).interests??TAGS[id as StanfordPlaceId]??[];

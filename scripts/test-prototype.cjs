@@ -206,6 +206,9 @@ test('Stanford Discover shows photographed venues alongside live results',()=>{
  assert.ok(discover.includes(liveId));
  assert.ok(!discover.includes(duplicateId));
  assert.deepEqual(M.visiblePlaces({...s,mapQ:'Meyer'},true),[liveId]);
+ assert.equal(M.placeById(s,liveId).photo,undefined);
+ s.venues[liveId].coordinates={latitude:37.425614,longitude:-122.167564};
+ assert.equal(M.placeById(s,liveId).photo.filename,'Stanford_outdoor_concert.jpg');
  assert.ok(!M.visiblePlaces(s).includes('bookstore'));
 });
 test('forecast changes ranking while budget and search filters still apply',()=>{
