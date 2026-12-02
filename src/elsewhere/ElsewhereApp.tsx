@@ -338,7 +338,10 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,Elsewhe
   :<View style={{height,width:width??'100%',borderRadius:radius,backgroundColor:C.sage2,alignItems:'center',justifyContent:'center'}}><Icon name={place.cat==='food'?'coffee':place.environment==='outdoor'?'trees':'map-pin'} size={Math.min(28,height/2)} color={C.plum}/></View>;
  weatherLabel(){
   const weather=this.state.weather;
-  return weather?<T size={12} line={18} color={C.mute}>{weather.temperature}°F · {weather.rainNextHour?'Rain likely this hour':weather.goodForOutdoors?'Good conditions for outdoors':'Local weather'} · Open-Meteo</T>:null;
+  return weather?<Row gap={8} style={{flexWrap:'wrap'}}>
+   <T size={12} line={18} color={C.mute}>{weather.temperature}°F · {weather.rainNextHour?'Rain likely this hour':weather.goodForOutdoors?'Good conditions for outdoors':'Local weather'}</T>
+   <Link size={11} onPress={()=>void Linking.openURL('https://open-meteo.com/en/license')}>Weather source</Link>
+  </Row>:null;
  }
  renderLogin(){return <>
   <Brand/>
