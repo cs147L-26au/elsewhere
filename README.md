@@ -146,7 +146,7 @@ Use **Circles → My Friends → Add friends** to add a name, then assign the pe
 
 The app caches venue results for six hours and reuses saved results during outages. If no cache is available, it shows the bundled Stanford venues. Walking times are estimates. Addresses, opening hours and wheelchair accessibility appear when the source includes them. Places without a listed price stay visible with no price limit set.
 
-**Home** and **Discover** use current conditions and the next hour's forecast from Open-Meteo. Rain moves indoor options up, and suitable outdoor conditions move parks and gardens up. Budget preferences and explicit filters still apply. Without fresh weather data, recommendations use interests and distance.
+**Home** and **Discover** use current conditions and the next hour's forecast from [Open-Meteo (CC BY 4.0)](https://open-meteo.com/en/license). Rain moves indoor options up, and suitable outdoor conditions move parks and gardens up. Budget preferences and explicit filters still apply. Without fresh weather data, recommendations use interests and distance.
 
 These requests use JavaScript fetch and the existing Expo filesystem for the local profile and cache. No new native location dependency is required for Stanford recommendations.
 

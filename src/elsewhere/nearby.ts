@@ -5,6 +5,7 @@ export const STANFORD:Coordinates = {latitude:37.4247,longitude:-122.1693};
 export type VenueEntry = [PlaceId, Place];
 export type Weather = {
  temperature:number;
+ condition:string;
  rainNextHour:boolean;
  goodForOutdoors:boolean;
 };
@@ -149,8 +150,18 @@ export function nearbyVenues(origin:Coordinates,storage?:LocalStorage){
 }
 
 type ForecastResponse = {
- current:{time:number;temperature_2m:number;precipitation:number;weather_code:number};
+ current:{time:number;temperature_2m:number;precipitation:number;weather_code:number;is_day?:number};
  hourly:{time:number[];precipitation_probability:(number|null)[];weather_code:(number|null)[]};
+};
+const weatherConditions:Readonly<Partial<Record<number,string>>> = {
+ 1:'Mostly clear',2:'Partly cloudy',3:'Cloudy',
+ 45:'Foggy',48:'Foggy',
+ 51:'Drizzle',53:'Drizzle',55:'Drizzle',56:'Freezing drizzle',57:'Freezing drizzle',
+ 61:'Rain',63:'Rain',65:'Heavy rain',66:'Freezing rain',67:'Freezing rain',
+ 71:'Snow',73:'Snow',75:'Heavy snow',77:'Snow grains',
+ 80:'Rain showers',81:'Rain showers',82:'Heavy rain showers',
+ 85:'Snow showers',86:'Snow showers',
+ 95:'Thunderstorms',96:'Thunderstorms with hail',99:'Thunderstorms with hail',
 };
 const isWet = (code:number|null|undefined)=>typeof code==='number'&&code>=51;
 export function assessWeather(data:ForecastResponse):Weather{
@@ -159,15 +170,17 @@ export function assessWeather(data:ForecastResponse):Weather{
  const rainNextHour = current.precipitation>0||isWet(current.weather_code)||data.hourly.time.some((hour,i)=>
   hour>=current.time&&hour<=current.time+3600&&((data.hourly.precipitation_probability[i]??0)>=55||isWet(data.hourly.weather_code[i])));
  return {
-  temperature:Math.round(current.temperature_2m),rainNextHour,
+  temperature:Math.round(current.temperature_2m),
+  condition:current.weather_code===0?(current.is_day===1?'Sunny':'Clear'):weatherConditions[current.weather_code]??'Conditions unavailable',
+  rainNextHour,
   goodForOutdoors:!rainNextHour&&current.weather_code<45&&current.temperature_2m>=52&&current.temperature_2m<=86,
  };
 }
 export function localWeather(origin:Coordinates,storage?:LocalStorage){
  const latitude=origin.latitude.toFixed(2),longitude=origin.longitude.toFixed(2);
  const url = 'https://api.open-meteo.com/v1/forecast?'+new URLSearchParams({
-  latitude,longitude,current:'temperature_2m,precipitation,weather_code',
+  latitude,longitude,current:'temperature_2m,precipitation,weather_code,is_day',
   hourly:'precipitation_probability,weather_code',forecast_hours:'3',temperature_unit:'fahrenheit',timeformat:'unixtime',
  });
- return cached(`weather-v1-${latitude}-${longitude}`,weatherTtl,storage,async()=>assessWeather(await requestJson(url)),false);
+ return cached(`weather-v2-${latitude}-${longitude}`,weatherTtl,storage,async()=>assessWeather(await requestJson(url)),false);
 }

@@ -336,6 +336,10 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,Elsewhe
  venueImage=(place:Place,height:number,width?:number,radius=12)=>place.photo
   ?<Picture id={place.photo.url} height={height} radius={radius} style={width?{width}:undefined} label={place.photo.alt}/>
   :<View style={{height,width:width??'100%',borderRadius:radius,backgroundColor:C.sage2,alignItems:'center',justifyContent:'center'}}><Icon name={place.cat==='food'?'coffee':place.environment==='outdoor'?'trees':'map-pin'} size={Math.min(28,height/2)} color={C.plum}/></View>;
+ weatherLabel(){
+  const weather=this.state.weather;
+  return weather?<T size={12} line={18} color={C.mute}>{weather.temperature}°F · {weather.condition}</T>:null;
+ }
  renderLogin(){return <>
   <Brand/>
   <Heading title="Good to see you again." sub="Make free time feel less routine." subSize={15} subLine={22}/>
@@ -382,6 +386,7 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,Elsewhe
  renderOnFriendsFooter(){const s=this.state;return <Col gap={12} style={{paddingTop:16,paddingHorizontal:20,paddingBottom:20+Math.max(0,(this.props.bottomInset??0)-17),borderTopWidth:1,borderTopColor:'#e7e0dd',backgroundColor:C.bg}}><Button ghost onPress={s.addMode?this.back:()=>this.send({type:'finishOnboard',skip:true})}>{s.addMode?'Cancel':'Skip for now'}</Button><Button onPress={()=>this.send({type:'finishOnboard'})}>{s.addMode?'Add to friends':'Finish → Home'}{s.onboardFriends.length?` (${s.onboardFriends.length})`:''}</Button></Col>;}
  renderHome(){const s=this.state,stats=visitStats(s);return <>
   <Brand/><Heading title="Have an hour free?" sub="A little opening. A new possibility."/>
+  {this.weatherLabel()}
   <Button onPress={this.action('toMap')}>Explore Nearby</Button>
   <Button ghost icon="calendar" onPress={()=>this.send({type:'tab',screen:'profile'})}>Calendar &amp; availability</Button>
   <Card onPress={()=>this.send({type:'tab',screen:'profile'})} style={{backgroundColor:C.sage,borderColor:C.sage}}><Row><BubbleIcon icon="map" color={C.plum} bg={C.card}/><Col gap={0} style={{flex:1}}><T size={15} line={20} weight="bold">Your map: {stats.places} places, {s.visits.length} visits</T><T size={12} line={17} color={C.mute}>See everywhere you've gone this month</T></Col><View style={{transform:[{rotate:'180deg'}]}}><Icon name="chevron-left" size={16} color={C.mute}/></View></Row></Card>
@@ -395,6 +400,7 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,Elsewhe
    {this.props.locate?<Link onPress={()=>void this.useLocation()}>Use my location</Link>:null}
   </Row>
   {s.locationStatus?<T size={12} color={C.mute}>{s.locationStatus}</T>:null}
+  {this.weatherLabel()}
   <Field search icon="search" value={s.mapQ} onChangeText={this.input('mapQ')} placeholder="Search for places…" accessibilityLabel="Search for places" autoCorrect={false}/>
   <Button icon="sliders-horizontal" onPress={this.action('filters')} style={{minHeight:50}} label={nf?`Filters, ${nf} active`:'Filters'}>{nf?`Filters (${nf})`:'Filters'}</Button>
   {!s.mapQ&&!nf&&gk&&g?<><T size={12} line={17} weight="bold" color={C.mute} style={{marginBottom:-4}}>Picked for you · {reason(s,gk).replace('Because you like','you like')}</T><Card onPress={()=>this.openPlace(gk)} label={this.placeCardLabel(gk)} style={{gap:6}}>{this.venueImage(g,100)}<Row style={{justifyContent:'space-between'}}><T serif size={23} line={30}>{g.name}</T>{!c[gk]?<Badge>New to you</Badge>:null}</Row><T color={C.mute}>{g.tag} ~{g.mins} min walk · {this.priceLabel(gk)}</T>{this.accessLabel(gk)}</Card></>:null}

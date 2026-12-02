@@ -198,9 +198,12 @@ test('Overpass yields real venue IDs and centers, hours and addresses, with dedu
 test('forecast changes ranking while budget and search filters still apply',()=>{
  const venues=N.parseVenues(mapElements,N.STANFORD);
  const s={...M.fresh(),venues:Object.fromEntries(venues),nearbyIds:venues.map(([id])=>id)};
- const weather={current:{time:100,temperature_2m:68,precipitation:0,weather_code:0},
+ const weather={current:{time:100,temperature_2m:68,precipitation:0,weather_code:0,is_day:1},
   hourly:{time:[3600],precipitation_probability:[0],weather_code:[0]}};
  s.weather=N.assessWeather(weather);
+ assert.equal(s.weather.condition,'Sunny');
+ assert.equal(N.assessWeather({...weather,current:{...weather.current,is_day:0}}).condition,'Clear');
+ assert.equal(N.assessWeather({...weather,current:{...weather.current,weather_code:2}}).condition,'Partly cloudy');
  assert.equal(M.ranked(s)[0],'osm:way:2');
  weather.hourly.precipitation_probability[0]=80;
  s.weather=N.assessWeather(weather);
