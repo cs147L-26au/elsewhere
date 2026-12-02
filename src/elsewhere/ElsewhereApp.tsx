@@ -385,10 +385,10 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,Elsewhe
   <Heading title="Better with friends." sub="Add people you'd be open to exploring with."/>
   <Card style={{gap:12,padding:14}}>
    <T size={16} weight="bold">Add a friend</T>
-   <Col gap={8}>
-    <Field value={s.manualContactName} onChangeText={manualContactName=>this.setState({manualContactName})} placeholder="Friend’s name" accessibilityLabel="Friend’s name" maxLength={100} returnKeyType="done" onSubmitEditing={addByName}/>
-    <Button onPress={addByName}>Add by name</Button>
-   </Col>
+   <Row gap={8}>
+    <Field style={{flex:1,minWidth:0}} value={s.manualContactName} onChangeText={manualContactName=>this.setState({manualContactName})} placeholder="Friend’s name" accessibilityLabel="Friend’s name" maxLength={100} returnKeyType="done" onSubmitEditing={addByName}/>
+    <Button label="Add by name" style={{width:72,height:48}} onPress={addByName}>Add</Button>
+   </Row>
    {this.props.onPickPhoneContact?<Col gap={4} style={{paddingTop:8,borderTopWidth:1,borderTopColor:C.line}}>
     <Button ghost style={{minHeight:44}} onPress={()=>void this.pickContact()}>{s.pickingContact?'Opening contacts…':'Choose a phone contact'}</Button>
     {s.contactPickerError?<ErrorMessage>{s.contactPickerError}</ErrorMessage>:null}
