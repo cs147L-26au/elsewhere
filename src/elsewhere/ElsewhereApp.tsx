@@ -160,7 +160,7 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,Elsewhe
    if(profile){
     this.savedProfile=profile;
     this.profileSnapshot=JSON.stringify(profile);
-    this.setState({...profile,screen:'home',profileReady:true});
+    this.setState({profileReady:true});
    }else this.setState({profileReady:true});
   }catch{
    if(this.mounted)this.setState({profileReady:true,storageError:true});
@@ -340,15 +340,28 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,Elsewhe
   const weather=this.state.weather;
   return weather?<T size={12} line={18} color={C.mute}>{weather.temperature}°F · {weather.condition}</T>:null;
  }
- renderLogin(){return <>
+ signIn=()=>this.setState(state=>{
+  const next=reduce(state,{type:'login'});
+  if(next.screen==='interests'&&this.savedProfile)return {...state,...next,...this.savedProfile,screen:'home'};
+  return {...state,...next};
+ });
+ renderLogin(){const s=this.state,savedProfile=this.savedProfile;return <>
   <Brand/>
   <Heading title="Good to see you again." sub="Make free time feel less routine." subSize={15} subLine={22}/>
   <Picture id="f8f428" height={144} radius={24} label="Friends out exploring"/>
-  {!this.state.profileReady?<T color={C.mute}>Loading your preferences…</T>:
-   <Button onPress={()=>{
-    if(this.savedProfile)this.setState({...this.savedProfile,screen:'home'});
-    else this.send({type:'signup'});
-   }}>{this.savedProfile?'Continue':'Get started'}</Button>}
+  {!s.profileReady?<T color={C.mute}>Loading your preferences…</T>:<>
+  {savedProfile?<Button onPress={()=>this.setState({...savedProfile,screen:'home'})}>Continue with saved profile</Button>:null}
+  <T size={12} line={17} color={C.mute}>Demo sign-in. Use sample credentials.</T>
+  <Card style={{borderRadius:24,padding:16,gap:8,marginBottom:16}}>
+   <T size={12} line={17} weight="bold" color={C.mute}>Email</T>
+   <Field icon="mail" value={s.email} onChangeText={this.input('email')} placeholder="you@example.com" keyboardType="email-address" autoCapitalize="none" autoCorrect={false} autoComplete="email" accessibilityLabel="Email" testID="email"/>
+   <T size={12} line={17} weight="bold" color={C.mute} style={{marginTop:4}}>Password</T>
+   <Field icon="lock" value={s.pw} onChangeText={this.input('pw')} placeholder="••••••••" secureTextEntry={!s.showPw} autoCapitalize="none" autoCorrect={false} autoComplete="current-password" accessibilityLabel="Password" testID="password" onSubmitEditing={this.signIn} returnKeyType="go" right={<Tap label={s.showPw?'Hide password':'Show password'} onPress={this.action('togglePw')}><Icon name={s.showPw?'eye':'eye-off'} size={18} color={C.mute}/></Tap>}/>
+   {s.loginErr?<ErrorMessage>{s.loginErr}</ErrorMessage>:null}
+   <Link onPress={this.action('forgot')} style={{marginTop:2,alignSelf:'flex-start'}}>Forgot password?</Link>
+  </Card>
+  <Col gap={12}><Button onPress={this.signIn}>Sign in</Button><Button ghost onPress={this.action('signup')}>Create an account</Button></Col>
+  </>}
  </>;}
  renderInterests(edit=false){const s=this.state,selected=edit?s.intDraft:s.interests;return <>
   <Brand right={this.backButton()}/>
