@@ -408,7 +408,7 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,Elsewhe
   <Row style={{justifyContent:'space-between'}}><H2>Quick picks for you</H2><Link onPress={this.action('editInterests')}>Edit interests</Link></Row>
   <Col gap={10}>{ranked(s,s.personalLocation?undefined:PLACE_IDS).slice(0,3).map(k=>{const p=placeById(s,k);return <Card key={k} onPress={()=>this.openPlace(k)} label={this.placeCardLabel(k)}><Row>{this.venueImage(p,76,78)}<Col gap={6} style={{flex:1}}><T serif size={20} line={26}>{p.name}</T><T size={12} line={17} color={C.mute}>~{p.mins} min walk · {this.priceLabel(k)}</T>{this.accessLabel(k)}<T size={11} line={14} weight="bold" color={C.plum}>{reason(s,k)}</T></Col></Row></Card>})}</Col>
  </>;}
- renderDiscover(){const s=this.state,vis=visiblePlaces(s),nf=Number(s.filter.maxPrice!==undefined)+(s.filter.walk<15?1:0),{c}=visitStats(s),gk=vis.find(k=>!c[k])||vis[0],g=gk?placeById(s,gk):null;return <>
+ renderDiscover(){const s=this.state,vis=visiblePlaces(s,!s.personalLocation),nf=Number(s.filter.maxPrice!==undefined)+(s.filter.walk<15?1:0),{c}=visitStats(s),gk=vis.find(k=>!c[k])||vis[0],g=gk?placeById(s,gk):null;return <>
   <Brand/>
   <Heading title="Discover" sub="Browse places nearby. Tap one to see details."/>
   <Row style={{justifyContent:'space-between'}}><T size={12} color={C.mute}>{s.personalLocation?'Near you':'Near Stanford'}</T>

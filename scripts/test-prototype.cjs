@@ -195,6 +195,19 @@ test('Overpass yields real venue IDs and centers, hours and addresses, with dedu
  assert.deepEqual(venues[1][1].coordinates,{latitude:37.425,longitude:-122.17});
  assert.equal(venues[0][1].price,null);
 });
+test('Stanford Discover shows photographed venues alongside live results',()=>{
+ const s=M.fresh();
+ const liveId='osm:node:100',duplicateId='osm:node:101';
+ s.venues[liveId]={...M.PLACES.golf,name:'Meyer Green',mins:1,photo:undefined};
+ s.venues[duplicateId]={...M.PLACES.bookstore,photo:undefined};
+ s.nearbyIds=[liveId,duplicateId];
+ const discover=M.visiblePlaces(s,true);
+ assert.ok(discover.slice(0,3).every(id=>M.placeById(s,id).photo));
+ assert.ok(discover.includes(liveId));
+ assert.ok(!discover.includes(duplicateId));
+ assert.deepEqual(M.visiblePlaces({...s,mapQ:'Meyer'},true),[liveId]);
+ assert.ok(!M.visiblePlaces(s).includes('bookstore'));
+});
 test('forecast changes ranking while budget and search filters still apply',()=>{
  const venues=N.parseVenues(mapElements,N.STANFORD);
  const s={...M.fresh(),venues:Object.fromEntries(venues),nearbyIds:venues.map(([id])=>id)};

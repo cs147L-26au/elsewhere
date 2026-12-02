@@ -180,9 +180,13 @@ export function budgetCalc(s:State){
  const spent=Math.round((sp.food+sp.act+sp.other)*100)/100;
  return {f,amt:b.amt[f],sp,spent,rem:Math.round((b.amt[f]-spent)*100)/100};
 }
-export function visiblePlaces(s:State){
+export function visiblePlaces(s:State,includeStanfordPhotos=false){
  const query=s.mapQ.trim().toLowerCase(),filter=s.filter;
- return ranked(s).filter(id=>{
+ const stanfordNames=new Set(PLACE_IDS.map(id=>PLACES[id].name.toLowerCase()));
+ const ids=includeStanfordPhotos&&s.nearbyIds
+  ?[...PLACE_IDS,...s.nearbyIds.filter(id=>!stanfordNames.has(placeById(s,id).name.toLowerCase()))]
+  :undefined;
+ const places=ranked(s,ids).filter(id=>{
   const place=placeById(s,id),price=place.price;
   return (!query||[place.name,place.address,place.tag].some(value=>value.toLowerCase().includes(query)))
    &&(!filter.price.length||(price!==null&&filter.price.includes(price)))
@@ -190,6 +194,10 @@ export function visiblePlaces(s:State){
    &&(filter.walk>=15||place.mins<=filter.walk)
    &&placeBudgetMatch(s,id)!==false;
  });
+ if(includeStanfordPhotos&&!query&&!filter.price.length&&filter.maxPrice===undefined&&filter.walk>=15){
+  places.sort((a,b)=>Number(!!placeById(s,b).photo)-Number(!!placeById(s,a).photo));
+ }
+ return places;
 }
 export function activeTab(s:State):Tab|undefined {if(s.screen==='explore'){const prev=s.hist[s.hist.length-1];if(prev&&TAB_OF[prev])return TAB_OF[prev];}return TAB_OF[s.screen];}
 export type InputField='email'|'pw'|'friendQ'|'mapQ'|'circleQ'|'resetEmail'|'customText'|'visitSpend';
