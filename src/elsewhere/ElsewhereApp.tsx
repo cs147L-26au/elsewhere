@@ -8,7 +8,7 @@ import {DetailMap,VisitMap} from './maps';
 import {STANFORD,localWeather,nearbyVenues,type Coordinates,type LocalStorage} from './nearby';
 import {localProfile,parseLocalProfile,type LocalProfile} from './storage';
 import {googleCalendarUrl} from './calendarExport';
-import {COST,FREQ,FREQUENCIES,INTERESTS,placeById,activeTab,availabilityLabel,budgetCalc,circle,circleOf,displayName,fresh,money,person,previewCircles,ranked,reason,reduce,visiblePlaces,visitStats,why,type Action,type SimpleAction,type Frequency,type Plan,type PhoneContact,type Place,type PersonId,type PlaceId,type Screen,type State,type Tab} from './model';
+import {COST,PLACE_IDS,FREQ,FREQUENCIES,INTERESTS,placeById,activeTab,availabilityLabel,budgetCalc,circle,circleOf,displayName,fresh,money,person,previewCircles,ranked,reason,reduce,visiblePlaces,visitStats,why,type Action,type SimpleAction,type Frequency,type Plan,type PhoneContact,type Place,type PersonId,type PlaceId,type Screen,type State,type Tab} from './model';
 
 import {addEventToGoogleCalendar,formatFreeSlot,getTodayFreeSlot,GoogleCalendarError} from './googleCalendar';
 
@@ -374,21 +374,25 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,Elsewhe
   const phoneContacts=Object.keys(s.importedContacts??{}) as PersonId[];
   const list=phoneContacts.filter(id=>person(s,id).name.toLowerCase().includes(q)&&!s.friends.includes(id));
   const showList=phoneContacts.some(id=>!s.friends.includes(id));
+  const addByName=()=>{
+   const name=s.manualContactName.trim();
+   if(!name)return;
+   this.send({type:'selectPhoneContact',contact:{id:'manual:'+name.toLowerCase(),name}});
+   this.setState({manualContactName:''});
+  };
   return <>
   <Brand right={this.backButton()}/>
   <Heading title="Better with friends." sub="Add people you'd be open to exploring with."/>
-  <Card style={{gap:8}}>
+  <Card style={{gap:12,padding:14}}>
    <T size={16} weight="bold">Add a friend</T>
-   {this.props.onPickPhoneContact?<Button onPress={()=>void this.pickContact()}>{s.pickingContact?'Opening contacts…':'Choose a phone contact'}</Button>
-    :<T size={13} color={C.mute}>This browser can’t open your contacts. Add a name below.</T>}
-   {s.contactPickerError?<ErrorMessage>{s.contactPickerError}</ErrorMessage>:null}
-   <Field value={s.manualContactName} onChangeText={manualContactName=>this.setState({manualContactName})} placeholder="Friend’s name" accessibilityLabel="Friend’s name" maxLength={100}/>
-   <Button ghost onPress={()=>{
-    const name=s.manualContactName.trim();
-    if(!name)return;
-    this.send({type:'selectPhoneContact',contact:{id:'manual:'+name.toLowerCase(),name}});
-    this.setState({manualContactName:''});
-   }}>Add by name</Button>
+   <Col gap={8}>
+    <Field value={s.manualContactName} onChangeText={manualContactName=>this.setState({manualContactName})} placeholder="Friend’s name" accessibilityLabel="Friend’s name" maxLength={100} returnKeyType="done" onSubmitEditing={addByName}/>
+    <Button onPress={addByName}>Add by name</Button>
+   </Col>
+   {this.props.onPickPhoneContact?<Col gap={4} style={{paddingTop:8,borderTopWidth:1,borderTopColor:C.line}}>
+    <Button ghost style={{minHeight:44}} onPress={()=>void this.pickContact()}>{s.pickingContact?'Opening contacts…':'Choose a phone contact'}</Button>
+    {s.contactPickerError?<ErrorMessage>{s.contactPickerError}</ErrorMessage>:null}
+   </Col>:null}
   </Card>
 
   {showList?<Field search icon="search" iconSize={18} style={{height:48,borderRadius:16}} value={s.friendQ} onChangeText={this.input('friendQ')} placeholder="Search selected friends…" accessibilityLabel="Search friends" autoCorrect={false}/>:null}
@@ -402,7 +406,7 @@ export default class ElsewhereApp extends React.Component<ElsewhereProps,Elsewhe
   <Button ghost icon="calendar" onPress={()=>this.send({type:'tab',screen:'profile'})}>Calendar &amp; availability</Button>
   <Card onPress={()=>this.send({type:'tab',screen:'profile'})} style={{backgroundColor:C.sage,borderColor:C.sage}}><Row><BubbleIcon icon="map" color={C.plum} bg={C.card}/><Col gap={0} style={{flex:1}}><T size={15} line={20} weight="bold">Your map: {stats.places} places, {s.visits.length} visits</T><T size={12} line={17} color={C.mute}>See everywhere you've gone this month</T></Col><View style={{transform:[{rotate:'180deg'}]}}><Icon name="chevron-left" size={16} color={C.mute}/></View></Row></Card>
   <Row style={{justifyContent:'space-between'}}><H2>Quick picks for you</H2><Link onPress={this.action('editInterests')}>Edit interests</Link></Row>
-  <Col gap={10}>{ranked(s).slice(0,3).map(k=>{const p=placeById(s,k);return <Card key={k} onPress={()=>this.openPlace(k)} label={this.placeCardLabel(k)}><Row>{this.venueImage(p,76,78)}<Col gap={6} style={{flex:1}}><T serif size={20} line={26}>{p.name}</T><T size={12} line={17} color={C.mute}>~{p.mins} min walk · {this.priceLabel(k)}</T>{this.accessLabel(k)}<T size={11} line={14} weight="bold" color={C.plum}>{reason(s,k)}</T></Col></Row></Card>})}</Col>
+  <Col gap={10}>{ranked(s,s.personalLocation?undefined:PLACE_IDS).slice(0,3).map(k=>{const p=placeById(s,k);return <Card key={k} onPress={()=>this.openPlace(k)} label={this.placeCardLabel(k)}><Row>{this.venueImage(p,76,78)}<Col gap={6} style={{flex:1}}><T serif size={20} line={26}>{p.name}</T><T size={12} line={17} color={C.mute}>~{p.mins} min walk · {this.priceLabel(k)}</T>{this.accessLabel(k)}<T size={11} line={14} weight="bold" color={C.plum}>{reason(s,k)}</T></Col></Row></Card>})}</Col>
  </>;}
  renderDiscover(){const s=this.state,vis=visiblePlaces(s),nf=Number(s.filter.maxPrice!==undefined)+(s.filter.walk<15?1:0),{c}=visitStats(s),gk=vis.find(k=>!c[k])||vis[0],g=gk?placeById(s,gk):null;return <>
   <Brand/>

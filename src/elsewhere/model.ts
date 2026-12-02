@@ -150,11 +150,11 @@ function weatherPreference(s:State,id:PlaceId){
  if(s.weather?.goodForOutdoors)return environment==='outdoor'?0:1;
  return 0;
 }
-export function ranked(s:State){
+export function ranked(s:State,ids:readonly PlaceId[]=s.nearbyIds??PLACE_IDS){
  const visits=visitStats(s).c,surprise=s.interests.includes('Surprise me');
  const budgetPriority=(id:PlaceId)=>{const fits=placeBudgetMatch(s,id);return fits===false?1:0;};
  const score=(id:PlaceId)=>why(s,id).length*2+(surprise&&!visits[id]?1:0);
- return [...(s.nearbyIds??PLACE_IDS)].sort((a,b)=>
+ return [...ids].sort((a,b)=>
   budgetPriority(a)-budgetPriority(b)||weatherPreference(s,a)-weatherPreference(s,b)
   ||score(b)-score(a)||placeById(s,a).mins-placeById(s,b).mins);
 }
