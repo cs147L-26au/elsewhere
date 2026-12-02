@@ -46,6 +46,7 @@
     },
     "owner": "cs147l-26au",
     "extra": {
+      "googleIosClientId": "331002848454-oai62778oek2qd1nq2oflrhenm183irk.apps.googleusercontent.com",
       "router": {
         "asyncRoutes": {
           "web": true

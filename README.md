@@ -134,7 +134,7 @@ Open **Profile → Calendar → My availability → Edit** to enter a date, star
 
 In the same Calendar section, **Connect Google Calendar** optionally checks the primary calendar for a free hour today. Once connected, use **Add to Google Calendar** on a confirmed outing. Manual date and time entry works whether or not you connect.
 
-For grading, enable the Google Calendar API and add the graders as allowed testers if your OAuth consent screen is in testing mode. Set the platform client IDs in the local `.env` using `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID`, `EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID`, or `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID`. The OAuth client must match the build’s identifier and redirect configuration. Keep `.env` out of Git and do not place access tokens or client secrets in `EXPO_PUBLIC_` variables.
+The iOS build uses the public OAuth client ID in `app.json` for the Google Cloud project `elsewhere-calendar-cs147l`. Expo registers the matching callback scheme during the native build. Use a development or TestFlight build and sign in with an account on the Google OAuth test-user list. To use a different iOS client, set `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID` for the entire build and rebuild. The client must match the app bundle identifier. Android and web use their own client configuration. Keep local `.env` files, access tokens, and client secrets out of Git.
 
 In **Budget**, the per-category sliders set what you’re comfortable spending, and those preferences affect recommendations. Choose Daily, Weekly, or Monthly and tap **Edit Budget** to set a separate dollar limit. The slider goes down to $0, and **Enter an exact amount** supports cents.
 

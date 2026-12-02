@@ -7,6 +7,7 @@ import {DMSans_400Regular,DMSans_500Medium,DMSans_600SemiBold,DMSans_700Bold} fr
 import {DMSerifDisplay_400Regular} from '@expo-google-fonts/dm-serif-display';
 import * as WebBrowser from 'expo-web-browser';
 import * as Google from 'expo-auth-session/providers/google';
+import Constants from 'expo-constants';
 import ElsewhereApp from '../elsewhere/ElsewhereApp';
 import {C} from '../elsewhere/theme';
 import {pickPhoneContact} from '../elsewhere/contacts';
@@ -19,16 +20,22 @@ function Screen(){
  const [loaded,error]=useFonts({DMSans_400Regular,DMSans_500Medium,DMSans_600SemiBold,DMSans_700Bold,DMSerifDisplay_400Regular});
  const [googleToken,setGoogleToken]=useState<string|null>(null);
  const [googleAuthError,setGoogleAuthError]=useState('');
- const iosClientId=process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID??process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID;
+ const {googleIosClientId:iosClientId,googleIosRedirectUri:iosRedirectUri}=Constants.expoConfig?.extra??{};
  const androidClientId=process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID??process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID;
  const webClientId=process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID??process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID;
  const activeClientId=Platform.OS==='ios'?iosClientId:Platform.OS==='android'?androidClientId:webClientId;
- const googleAuthConfigured=Boolean(activeClientId);
+ const googleAuthConfigured=Boolean(activeClientId)&&(Platform.OS!=='ios'||Boolean(iosRedirectUri));
  const [request,response,promptAsync]=Google.useAuthRequest({
   iosClientId:iosClientId??'GOOGLE_IOS_CLIENT_ID_NOT_CONFIGURED',
   androidClientId:androidClientId??'GOOGLE_ANDROID_CLIENT_ID_NOT_CONFIGURED',
   webClientId:webClientId??'GOOGLE_WEB_CLIENT_ID_NOT_CONFIGURED',
-  scopes:['https://www.googleapis.com/auth/calendar.freebusy','https://www.googleapis.com/auth/calendar.events'],
+  ...(Platform.OS==='ios'&&iosRedirectUri?{redirectUri:iosRedirectUri}:{}),
+  scopes:[
+   'https://www.googleapis.com/auth/calendar.freebusy',
+   Platform.OS==='ios'
+    ?'https://www.googleapis.com/auth/calendar.events.owned'
+    :'https://www.googleapis.com/auth/calendar.events',
+  ],
  });
 
  useEffect(() => {
