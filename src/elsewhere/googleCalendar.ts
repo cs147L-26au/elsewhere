@@ -67,10 +67,13 @@ export async function getTodayFreeSlot(accessToken:string):Promise<FreeSlot|null
  const dayEnd=new Date(now);
  dayEnd.setHours(21,0,0,0);
  const timeMin=dayStart>now?dayStart:now;
+ const candidate=ceilToHalfHour(timeMin);
+ const slotLength=60*60*1000;
+ if(candidate.getTime()+slotLength>dayEnd.getTime())return null;
  const response=await requestJson<FreeBusyResponse>(FREEBUSY_URL,accessToken,{
   method:'POST',
   body:JSON.stringify({
-   timeMin:dayStart.toISOString(),
+   timeMin:candidate.toISOString(),
    timeMax:dayEnd.toISOString(),
    timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone,
    items:[{id:'primary'}],
@@ -82,9 +85,8 @@ export async function getTodayFreeSlot(accessToken:string):Promise<FreeSlot|null
   throw new GoogleCalendarError(`Google Calendar availability error: ${calendar.errors.map(error=>error.reason).join(', ')}.`);
  }
  const busy=calendar.busy??[];
- const candidate=ceilToHalfHour(timeMin);
- while(candidate.getTime()+60*60*1000<=dayEnd.getTime()){
-  const end=new Date(candidate.getTime()+60*60*1000);
+ while(candidate.getTime()+slotLength<=dayEnd.getTime()){
+  const end=new Date(candidate.getTime()+slotLength);
   if(!busy.some(interval=>overlaps(candidate,end,interval))){
    return {start:candidate.toISOString(),end:end.toISOString()};
   }
